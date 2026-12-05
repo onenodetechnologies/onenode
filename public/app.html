@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17110E">
+<title>One Node POS</title>
+<script>
+/* Theme is chosen per device and applied before the first paint, so there is no flash. */
+(function(){var C={espresso:"#17110E",latte:"#F4EEE6",sky:"#EAF2FF",midnight:"#0B0D10"};
+  window.applyTheme=function(){var t="espresso";try{t=localStorage.getItem("on_theme")||"espresso"}catch(e){}
+    if(t==="auto")t=matchMedia("(prefers-color-scheme: light)").matches?"latte":"espresso";if(!C[t])t="espresso";
+    document.documentElement.setAttribute("data-theme",t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.content=C[t];return t;};
+  applyTheme();})();
+</script>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="One Node">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/ui.css">
+<style>
+/* layout bits; colours live in pos.css */
+body{min-height:100vh}
+.line{display:flex;align-items:center;gap:8px;padding:6px 0;font-size:14px}
+.line .q{display:flex;align-items:center;gap:6px}
+.tot{display:flex;justify-content:space-between;font-size:14px;padding:3px 0}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{flex:1;padding:9px;font:inherit;font-size:14px;cursor:pointer}
+.lock{display:flex;gap:10px;align-items:flex-start;border-radius:12px;padding:12px;font-size:14px}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:6px 12px;font-size:14px}
+.banner{padding:10px 14px;margin-bottom:12px;font-size:14px}
+.banner.bad{background:var(--red-bg);color:var(--red)} .banner.warn{background:var(--amber-bg);color:var(--amber)}
+.tbls{display:grid}
+.tbl{text-align:left;cursor:pointer;font:inherit;position:relative}
+.tbl .bd{position:absolute;top:10px;right:10px;background:#2B6CB0;color:#fff;border-radius:999px;font-size:11px;font-weight:700;padding:2px 8px}
+.kds{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.tk{padding:14px} .tk.late{border-color:#E5484D} .tk.mid{border-color:#F2C46B}
+.tk h4{margin:0 0 6px;display:flex;justify-content:space-between} .tk .ln{font-size:17px;padding:5px 0;border-bottom:1px dashed}
+.tk .nt{font-size:13px;color:var(--red)}
+.stats{display:grid;gap:10px;margin-bottom:12px} .stat span{font-size:12px} .stat b{display:block}
+.qrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+.qrc{border:1px solid var(--pline);border-radius:14px;padding:10px;text-align:center;background:#fff;color:#111} .qrc svg{width:130px;height:130px}
+.qrc .muted{color:#555}
+</style>
+<link rel="stylesheet" href="/pos.css">
+</head>
+<body>
+<div id="root"></div>
+<script src="/vendor/qrcode.js"></script>
+<script>
+/* One Node POS: one app for every shop. The licence key decides which shop opens.
+   After the first sign-in the device remembers its shop code; the shop profile
+   (name, business type, features, licence dates) comes from One Node and is locked. */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const inr=n=>"₹"+(Math.round((n||0)*100)/100).toLocaleString("en-IN");
+const LS={get:k=>{try{return localStorage.getItem(k)}catch{return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch{}},del:k=>{try{localStorage.removeItem(k)}catch{}}};
+const S={tok:LS.get("on_tok"),shop:LS.get("on_shop"),db:null,cart:[],view:location.pathname==="/kitchen"?"kitchen":null,type:"takeaway",pay:"upi",tcart:[],cur:null,qrN:0};
+function toast(m,bad){const t=document.createElement("div");t.className="toast"+(bad?" bad":"");t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3000);}
+async function api(p,b){
+  let r;
+  try{r=await fetch(p,{method:b?"POST":"GET",headers:{"content-type":"application/json",...(S.tok?{authorization:"Bearer "+S.tok}:{})},body:b?JSON.stringify(b):undefined});}
+  catch{throw new Error(navigator.onLine?"Couldn't reach One Node. Try again.":"No internet. Nothing was saved — try again when it's back.");}
+  const d=await r.json().catch(()=>({}));
+  if(r.status===401&&S.tok&&!p.includes("/login")){S.tok=null;LS.del("on_tok");return showLogin(),Promise.reject(new Error("Sign in again"));}
+  if(!r.ok){const e=new Error(d.error||"Something went wrong");e.data=d;throw e;}
+  return d;
+}
+function modal(html){const bg=document.createElement("div");bg.className="modal-bg";bg.innerHTML=`<div class="modal">${html}</div>`;bg.onclick=e=>{if(e.target===bg)bg.remove()};document.body.append(bg);return bg;}
+
+/* ---------- 1. enter licence key (new device) */
+function showKey(){
+  $("root").innerHTML=`<div class="center card">
+    <div style="display:flex;align-items:center;gap:10px"><img src="/icon-192.png" alt="" style="width:46px;height:46px;border-radius:14px;background:#fff;padding:3px"><b style="font:800 18px var(--head)">One Node</b></div><h2 style="margin-top:14px">Enter your licence key</h2>
+    <p class="small muted">You got this key from One Node when your shop was set up. It looks like ONE-XXXX-XXXX-XXXX.</p>
+    <label for="k">Licence key</label><input id="k" placeholder="ONE-7KQ2-MX9D-P4TW" autocapitalize="characters" autocomplete="off" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:1px">
+    <div class="err" id="e"></div><button class="btn pri" id="go" style="width:100%">Continue</button>
+    ${S.shop?`<p class="small muted" style="margin-top:12px">Already set up here? <a href="#" id="back">Sign in to ${esc(S.shop)}</a></p>`:""}
+    <p class="small muted">Don't have a key? <a href="/">Get One Node for your business</a></p></div>`;
+  $("k").oninput=()=>$("e").textContent="";
+  $("k").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+  if($("back"))$("back").onclick=e=>{e.preventDefault();showLogin();};
+  $("go").onclick=async()=>{
+    const key=$("k").value.trim();
+    if(key.replace(/[^A-Za-z0-9]/g,"").length<12){$("e").textContent="Enter the full key";return;}
+    try{const d=await api("/api/app/activate",{key});S.shop=d.profile.shop_code;LS.set("on_shop",S.shop);
+      d.needs_owner?showSetup(key,d.profile):showLogin(d.profile);}catch(e){$("e").textContent=e.message;}
+  };
+}
+/* ---------- 2. first time: owner creates a password */
+function showSetup(key,p){
+  $("root").innerHTML=`<div class="center card">
+    <h2>Welcome, ${esc(p.owner_name)}</h2>
+    <div class="lock"><span aria-hidden="true">🔒</span><div><b>${esc(p.shop_name)}</b><br><span class="muted">${esc(p.business_name)} · licence until ${esc(p.licence.end)}</span></div></div>
+    <p class="small muted">Create the owner login for this shop. You'll use it on every device.</p>
+    <label for="u">Username</label><input id="u" value="owner" autocapitalize="off">
+    <label for="p1">Password</label><input id="p1" type="password" autocomplete="new-password" placeholder="At least 6 characters">
+    <label for="p2">Password again</label><input id="p2" type="password" autocomplete="new-password">
+    <div class="err" id="e"></div><button class="btn pri" id="go" style="width:100%">Create login and start</button></div>`;
+  ["u","p1","p2"].forEach(i=>$(i).oninput=()=>$("e").textContent="");
+  $("go").onclick=async()=>{
+    if($("p1").value.length<6){$("e").textContent="Use at least 6 characters";return;}
+    if($("p1").value!==$("p2").value){$("e").textContent="The two passwords don't match";return;}
+    try{const d=await api("/api/app/setup-owner",{key,username:$("u").value,password:$("p1").value});S.tok=d.token;LS.set("on_tok",S.tok);boot();}catch(e){$("e").textContent=e.message;}
+  };
+}
+/* ---------- 3. sign in (device knows its shop) */
+function showLogin(p){
+  if(!S.shop)return showKey();
+  $("root").innerHTML=`<div class="center card">
+    <div style="display:flex;align-items:center;gap:10px"><img src="/icon-192.png" alt="" style="width:46px;height:46px;border-radius:14px;background:#fff;padding:3px"><b style="font:800 18px var(--head)">One Node</b></div>
+    <h2 style="margin-top:12px">${p?esc(p.shop_name):"Sign in"}</h2><p class="small muted">Shop code <b>${esc(S.shop)}</b></p>
+    <label for="u">Username</label><input id="u" autocapitalize="off" autocomplete="username">
+    <label for="p">Password</label><input id="p" type="password" autocomplete="current-password">
+    <div class="err" id="e"></div><button class="btn pri" id="go" style="width:100%">Sign in</button>
+    <p class="small muted" style="margin-top:12px"><a href="#" id="other">Use a different licence key</a></p></div>`;
+  ["u","p"].forEach(i=>$(i).oninput=()=>$("e").textContent="");
+  $("p").onkeydown=e=>{if(e.key==="Enter")$("go").click()};
+  $("other").onclick=e=>{e.preventDefault();LS.del("on_shop");S.shop=null;showKey();};
+  $("go").onclick=async()=>{
+    if(!$("u").value||!$("p").value){$("e").textContent="Enter your username and password";return;}
+    try{const d=await api("/api/app/login",{shop_code:S.shop,username:$("u").value,password:$("p").value});S.tok=d.token;LS.set("on_tok",S.tok);boot();}catch(e){$("e").textContent=e.message;}
+  };
+}
+/* ---------- 4. the POS */
+async function boot(){
+  try{S.db=await api("/api/app/boot");}catch(e){
+    if(!S.tok)return; // signed out: the login screen is already showing
+    $("root").innerHTML=`<div class="center card" style="text-align:center"><img src="/icon-192.png" alt="" style="width:64px;height:64px"><h2>Can't reach One Node</h2><p class="small muted">${navigator.onLine?"The server didn't answer.":"This device has no internet."} Your bills are safe on the server. We'll try again by ourselves.</p><button class="btn pri" id="rt">Try again</button></div>`;
+    $("rt").onclick=boot;clearTimeout(S.bootT);S.bootT=setTimeout(boot,10000);return;}
+  if(!S.view||!tabs().find(t=>t[0]===S.view))S.view=tabs()[0][0];
+  shell();startPolling();
+}
+const has=f=>S.db.profile.features.includes(f);
+const isOwner=()=>S.db.me&&S.db.me.role==="owner";
+const set=k=>S.db.settings[k]||"";
+const btype=()=>S.db.profile.business_type;
+const webOn=()=>has("order_link")||(has("qr_menu")&&!has("tables"));
+const menuWord=()=>({retail:"Products",service:"Services"}[btype()]||"Menu");
+/* Line icons (same family as the Star Lounge app). */
+const IC={
+  bill:'<path d="M6 2h12v20l-3-2-3 2-3-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/>',
+  tables:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+  qr:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="3" y="15" width="6" height="6" rx="1"/><path d="M15 15h2v2h-2zM19 19h2v2h-2zM15 19h2M19 15h2"/>',
+  orders:'<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>',
+  kitchen:'<path d="M6 13.9A4 4 0 0 1 7 6a5 5 0 0 1 10 0 4 4 0 0 1 1 7.9V21H6z"/><path d="M6 17h12"/>',
+  bills:'<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l4 2"/>',
+  reports:'<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/>',
+  expenses:'<rect x="2" y="6" width="20" height="14" rx="2"/><path d="M2 10h20M16 15h2"/>',
+  credit:'<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M9 8h7M9 12h5"/>',
+  stock:'<path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5M12 13v8"/>',
+  members:'<circle cx="9" cy="8" r="4"/><path d="M2 21a7 7 0 0 1 14 0M17 11a3 3 0 1 0 0-6M22 21a6 6 0 0 0-4-5.6"/>',
+  appts:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M8 15h3"/>',
+  menu:'<path d="M4 6h16M4 12h16M4 18h10"/>',
+  staff:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+  shop:'<path d="M3 9 4.5 4h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6"/>',
+  more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  theme:'<circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c1.7 0 2-1 2-2 0-1.5-1.5-1.5-1.5-3S14 15 16 15h2a4 4 0 0 0 4-4c0-5-4.5-9-10-9"/>',
+  out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  install:'<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  close:'<path d="M3 12h4l3 8 4-16 3 8h4"/>',
+};
+const ic=(k,sz=20)=>`<svg class="ic" viewBox="0 0 24 24" style="width:${sz}px;height:${sz}px">${IC[k]||IC.more}</svg>`;
+function tabs(){
+  return [...(has("tables")?[["tables","Tables"]]:[]),["bill",has("tables")?"Quick bill":"Billing"],
+    ...(has("appointments")?[["appts","Appointments"]]:[]),
+    ...(has("qr_menu")&&has("tables")?[["qr","QR orders"]]:[]),...(webOn()?[["orders","Orders"]]:[]),...(has("kitchen")?[["kitchen","Kitchen"]]:[]),
+    ["bills","Bills"],...(isOwner()?[["reports","Reports"]]:[]),...(has("expenses")?[["expenses","Expenses"]]:[]),
+    ...(has("members")?[["members",btype()==="service"?"Members":"Customers"]]:[]),...(has("credit")?[["credit","Credit book"]]:[]),...(has("stock")?[["stock","Stock"]]:[]),
+    ...(isOwner()?[["menu",menuWord()],...(has("staff")?[["staff","Staff"]]:[])]:[]),["shop","My shop"]];
+}
+const TITLES={bill:"New bill",tables:"Tables",qr:"QR orders",orders:"Orders",kitchen:"Kitchen",bills:"Bills",reports:"Your business",expenses:"Expenses",
+  members:"Members",credit:"Credit book",stock:"Stock",appts:"Appointments",menu:"Menu",staff:"Staff",shop:"My shop"};
+const badge=k=>k==="qr"?`<span class="nbadge" data-badge="qr" ${S.qrN?"":"hidden"}>${S.qrN||0}</span>`:k==="orders"?`<span class="nbadge" data-badge="orders" ${S.woN?"":"hidden"}>${S.woN||0}</span>`:"";
+function setBadge(k,n){document.querySelectorAll(`[data-badge="${k}"]`).forEach(e=>{e.textContent=n;e.hidden=!n;});}
+function shell(){
+  const p=S.db.profile,L=p.licence,ini=p.shop_name.split(/\s+/).map(w=>w[0]).join("").slice(0,2).toUpperCase();
+  document.body.classList.toggle("kitchen-only",location.pathname==="/kitchen");
+  const T=tabs(),main=T.slice(0,4),title=S.view==="menu"?menuWord():S.view==="members"&&btype()!=="service"?"Customers":TITLES[S.view]||"";
+  $("root").innerHTML=`<div class="app">
+    <aside class="side"><div class="who"><div class="slogo">${esc(ini)}</div><div style="min-width:0"><b>${esc(p.shop_name)}</b><span>${esc(S.db.me.name)} · ${esc(S.db.me.role)}</span></div></div>
+      ${T.map(([k,l],i)=>`${["bills","menu"].includes(k)&&i?'<div class="gap"></div>':""}<button class="nv ${S.view===k?"on":""}" data-v="${k}">${ic(k)}<span>${esc(l)}</span>${badge(k)}</button>`).join("")}
+      <div class="foot"><button class="nv" id="inst" ${S.canInstall?"":"hidden"}>${ic("install")}<span>Install app</span></button><button class="nv" data-theme-pick>${ic("theme")}<span>Theme</span></button><button class="nv" data-out>${ic("out")}<span>Sign out</span></button>
+        <div class="small" style="color:var(--cream3);padding:4px 12px">One Node · ${esc(p.shop_code)}</div></div></aside>
+    <div class="main"><header class="topbar"><div class="ttl"><small>${esc(p.shop_name)}</small><b>${esc(title)}</b></div>
+      <span class="onl ${navigator.onLine?"":"off"}" id="onl">${navigator.onLine?"Online":"Offline"}</span>
+      <div class="statp" id="stats"></div><div class="sp"></div>
+      ${isOwner()&&S.view!=="kitchen"?`<button class="tbtn hide-sm" id="tclose">${ic("close",18)} Close the day</button>`:""}
+      <button class="tbtn" data-theme-pick title="Theme" aria-label="Change theme">${ic("theme",18)}</button></header>
+      <div class="body">${L.state!=="active"?`<div class="banner bad">${L.state==="expired"?"Your licence ended on "+esc(L.end)+". You can still see your bills. Contact One Node to renew.":L.state==="paused"?"This shop is paused by One Node. You can still see your bills.":"Your licence starts on "+esc(L.start)+"."}</div>`:L.days_left<=30?`<div class="banner warn">Your licence ends in ${L.days_left} days (${esc(L.end)}). Contact One Node to renew.</div>`:""}<div id="v"></div></div></div>
+    <nav class="bnav">${main.map(([k,l])=>`<button class="${S.view===k?"on":""}" data-v="${k}">${ic(k,22)}<span>${esc(l.replace("Quick bill","Bill"))}</span>${badge(k)}</button>`).join("")}<button id="more" class="${main.find(x=>x[0]===S.view)?"":"on"}">${ic("more",22)}<span>More</span></button></nav></div>`;
+  document.querySelectorAll("[data-v]").forEach(b=>b.onclick=()=>go(b.dataset.v));
+  document.querySelectorAll("[data-out]").forEach(b=>b.onclick=signOut);
+  document.querySelectorAll("[data-theme-pick]").forEach(b=>b.onclick=pickTheme);
+  if($("inst"))$("inst").onclick=installApp;
+  if($("tclose"))$("tclose").onclick=()=>closeDay(false,()=>{if(S.view==="bills")viewBills();});
+  $("more").onclick=()=>{const rest=T.slice(4);
+    const m=modal(`<div class="sheet"><h3>More</h3><div class="grid3">${rest.map(([k,l])=>`<button data-go="${k}">${ic(k,24)}<span>${esc(l)}</span>${badge(k)}</button>`).join("")}
+      ${isOwner()?`<button data-go="__close">${ic("close",24)}<span>Close the day</span></button>`:""}<button data-go="__theme">${ic("theme",24)}<span>Theme</span></button>${S.canInstall?`<button data-go="__inst">${ic("install",24)}<span>Install app</span></button>`:""}<button data-go="__out">${ic("out",24)}<span>Sign out</span></button></div></div>`);
+    m.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{m.remove();const k=b.dataset.go;
+      if(k==="__close")closeDay(false,()=>{});else if(k==="__theme")pickTheme();else if(k==="__inst")installApp();else if(k==="__out")signOut();else go(k);});};
+  drawStats();render();
+}
+function go(v){S.view=v;S.cur=null;shell();scrollTo(0,0);}
+async function signOut(){try{await api("/api/app/logout",{});}catch{} S.tok=null;LS.del("on_tok");stopPolling();showLogin();}
+function drawStats(){
+  const el=$("stats");if(!el||!S.db)return;const t=S.db.today;
+  el.innerHTML=`<div>bills today<b>${t.bills}</b></div>`+(isOwner()?`<div>sales<b>${inr(t.sales)}</b></div><div>cash<b>${inr(t.cash_in_hand??t.cash)}</b></div><div>UPI<b>${inr(t.upi)}</b></div>`:"");
+}
+function pickTheme(){
+  const cur=(()=>{try{return localStorage.getItem("on_theme")||"espresso"}catch{return "espresso"}})();
+  const TH=[["espresso","Espresso","#17110E","#E8A55C","#FBF7F1"],["latte","Latte","#F4EEE6","#C9792C","#FFFFFF"],["sky","Sky blue","#EAF2FF","#1E4FD8","#FFFFFF"],["midnight","Midnight","#0B0D10","#7CC4F4","#161A1F"]];
+  const m=modal(`<h3>Theme for this device</h3><div class="themes">${TH.map(([k,l,a,b,c])=>`<button data-th="${k}" class="${cur===k?"on":""}" style="background:${a};color:${k==="espresso"||k==="midnight"?"#F4EDE4":"#1E1611"}">${l}<i><u style="background:${a};border:1px solid #8886"></u><u style="background:${b}"></u><u style="background:${c}"></u></i></button>`).join("")}</div>
+    <p class="small muted" style="margin-top:10px">Each phone or tablet can have its own theme. The kitchen can stay dark while the counter is light.</p><div style="text-align:right"><button class="btn" id="tx">Done</button></div>`);
+  m.querySelectorAll("[data-th]").forEach(b=>b.onclick=()=>{try{localStorage.setItem("on_theme",b.dataset.th)}catch{} applyTheme();m.querySelectorAll("[data-th]").forEach(x=>x.classList.toggle("on",x===b));});
+  m.querySelector("#tx").onclick=()=>m.remove();
+}
+function render(){({tables:viewTables,bill:viewBill,qr:viewQr,kitchen:viewKitchen,bills:viewBills,menu:viewMenu,staff:viewStaff,shop:viewShop,
+  orders:viewOrders,stock:viewStock,credit:viewCredit,members:viewMembers,appts:viewAppts,reports:viewReports,expenses:viewExpenses}[S.view]||viewBill)();}
+function confirmModal(title,text,okLabel,needPw,onOk,extra=""){
+  const m=modal(`<h3>${title}</h3><p class="small muted">${text}</p>${extra}${needPw?`<label>Owner password</label><input id="mp" type="password" autocomplete="off">`:""}<div class="err" id="me"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="mx">Back</button><button class="btn dgr" id="mo">${okLabel}</button></div>`);
+  m.querySelector("#mx").onclick=()=>m.remove();
+  m.querySelector("#mo").onclick=async()=>{const pw=needPw?m.querySelector("#mp").value:"";if(needPw&&!pw){m.querySelector("#me").textContent="Enter the owner password";return;}
+    try{await onOk(pw,m);m.remove();}catch(e){m.querySelector("#me").textContent=e.message;}};
+  return m;
+}
+
+/* ---------- polling, following the One Node Saver policy: every 5 s while someone is using the screen, every 30 s when idle */
+let lastUse=Date.now(),pollT=null;
+["pointerdown","keydown","touchstart"].forEach(e=>addEventListener(e,()=>{const idle=Date.now()-lastUse>120000;lastUse=Date.now();if(idle)poll();},{passive:true}));
+function stopPolling(){clearTimeout(pollT);pollT=null;}
+function startPolling(){stopPolling();pollT=setTimeout(poll,1000);}
+async function poll(){
+  clearTimeout(pollT);
+  if(!S.tok||!S.db)return;
+  const busy=!document.hidden&&Date.now()-lastUse<120000;
+  try{
+    if(has("qr_menu")&&has("tables")){const r=await api("/api/app/qr-orders");const n=r.orders.filter(o=>o.status==="pending").length;
+      if(n>S.qrN)beep();S.qrN=n;setBadge("qr",n); if(S.view==="qr")drawQr(r.orders);}
+    if(webOn()){const r=await api("/api/app/web-orders");const n=r.orders.filter(o=>o.status==="pending").length;
+      if(n>(S.woN||0))beep();S.woN=n;setBadge("orders",n); if(S.view==="orders"&&!document.querySelector(".modal-bg"))drawOrders(r.orders);}
+    if(S.view==="kitchen")await refreshKitchen();
+    if(S.view==="tables"&&!S.cur&&!document.querySelector(".modal-bg"))await refreshTables();
+  }catch{}
+  pollT=setTimeout(poll,busy?5000:30000);
+}
+function beep(){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.connect(g);g.connect(a.destination);o.frequency.value=880;g.gain.value=.08;o.start();o.stop(a.currentTime+.25);}catch{}}
+
+/* ---------- printing: 58 mm or 80 mm thermal paper through the browser's print dialog */
+function printHtml(inner){
+  const w=set("print_width")==="80"?"80mm":"58mm",fs=w==="80mm"?"13px":"11px";
+  let f=document.getElementById("pf");if(f)f.remove();
+  f=document.createElement("iframe");f.id="pf";f.style.cssText="position:fixed;right:0;bottom:0;width:0;height:0;border:0";document.body.append(f);
+  f.contentDocument.write(`<html><head><style>@page{size:${w} auto;margin:2mm}body{font:${fs}/1.35 ui-monospace,Menlo,Consolas,monospace;width:${w==="80mm"?"74mm":"52mm"};margin:0;color:#000}
+    .c{text-align:center}.r{text-align:right}table{width:100%;border-collapse:collapse}td{padding:1px 0;vertical-align:top}hr{border:0;border-top:1px dashed #000;margin:4px 0}.b{font-weight:700}.big{font-size:1.4em;font-weight:700}</style></head><body>${inner}</body></html>`);
+  f.contentDocument.close();
+  setTimeout(()=>{try{f.contentWindow.focus();f.contentWindow.print();}catch{}},150);
+}
+const tm=d=>new Date(d).toLocaleString("en-IN",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit"});
+function printBill(b){
+  const p=S.db.profile;
+  printHtml(`<div class="c big">${esc(p.shop_name)}</div>${set("bill_header")?`<div class="c">${esc(set("bill_header"))}</div>`:p.address?`<div class="c">${esc(p.address)}</div>`:""}${p.phone?`<div class="c">Ph: ${esc(p.phone)}</div>`:""}<hr>
+    <table><tr><td>Bill #${b.number}</td><td class="r">${tm(b.paid_at||b.created_at)}</td></tr><tr><td>${esc({dine_in:"Dine-in",takeaway:"Takeaway",counter:"Counter"}[b.order_type]||"")}${b.table_label?" · "+esc(b.table_label):""}</td><td class="r">${b.status==="open"?"NOT PAID":esc((b.pay_mode||"").toUpperCase())}</td></tr></table>${b.channel&&b.channel!=="shop"?`<div>Order: ${esc(b.channel.toUpperCase())}</div>`:""}${b.customer_name||b.member_name?`<div>Customer: ${esc(b.customer_name||b.member_name)}</div>`:""}${b.token_no?`<div class="c big" style="font-size:2em">TOKEN ${b.token_no}</div>`:""}<hr>
+    <table>${b.lines.map(l=>`<tr><td>${esc(l.name)}<br>${l.qty} × ${l.price}</td><td class="r">${(l.qty*l.price).toFixed(2)}</td></tr>`).join("")}</table><hr>
+    <table><tr><td>Items</td><td class="r">${Number(b.subtotal).toFixed(2)}</td></tr>${b.extra?`<tr><td>Parcel</td><td class="r">${Number(b.extra).toFixed(2)}</td></tr>`:""}${b.discount?`<tr><td>Discount</td><td class="r">-${Number(b.discount).toFixed(2)}</td></tr>`:""}
+    <tr class="big"><td>TOTAL</td><td class="r">₹${b.status==="open"?Math.round(b.subtotal):b.total}</td></tr></table>${b.edits?`<div class="c">(edited bill)</div>`:""}${b.pay_mode==="credit"&&b.status==="paid"?`<div class="c b">ON CREDIT — to be paid</div>`:""}<hr>
+    ${set("upi_id")&&b.status==="open"?`<div class="c">Pay by UPI: ${esc(set("upi_id"))}</div>`:""}<div class="c">${esc(set("bill_footer")||"Thank you! Visit again.")}</div>`);
+}
+function printKot(head,lines){
+  printHtml(`<div class="c big">KOT</div><div class="c b">${esc(head)}</div><div class="c">${tm(new Date())}</div><hr>
+    <table>${lines.map(l=>`<tr><td class="big">${l.qty} ×</td><td class="big">${esc(l.name)}${l.note?`<br><span style="font-size:.7em">» ${esc(l.note)}</span>`:""}</td></tr>`).join("")}</table><hr>`);
+}
+
+/* ---------- reports: your business at a glance */
+async function viewReports(days=S.rdays||7){
+  S.rdays=days;
+  $("v").innerHTML=`<div class="small muted">Loading…</div>`;
+  let r;try{r=await api("/api/app/report?days="+days);}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const max=Math.max(1,...r.series.map(d=>d.sales)),hmax=Math.max(1,...r.hours.map(h=>h.sales)),tmax=Math.max(1,...r.top.map(t=>t.amount));
+  const modeC={upi:"#4C8DF6",cash:"#E8A55C",card:"#9B7BE8",credit:"#E5484D",online:"#2FB37A"},mt=Object.values(r.modes).reduce((a,b)=>a+b,0)||1;
+  const lbl=d=>days<=7?new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short"}):new Date(d+"T12:00:00Z").getUTCDate();
+  const best=r.series.reduce((a,d)=>d.sales>a.sales?d:a,{sales:0});
+  const busy=r.hours.reduce((a,h)=>h.bills>(a.bills||0)?h:a,{});
+  const hr=h=>((h%12)||12)+(h<12?" am":" pm");
+  $("v").innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><div class="chips" style="padding:0">${[[1,"Today"],[7,"7 days"],[30,"30 days"],[90,"90 days"]].map(([k,l])=>`<button data-rd="${k}" class="${k===days?"on":""}">${l}</button>`).join("")}</div><div style="flex:1"></div><button class="tbtn" onclick="go('bills')">${ic("bills",18)} Day by day bills</button></div>
+    <div class="kpis"><div class="kpi hl"><span>Sales</span><b>${inr(r.sales)}</b></div><div class="kpi"><span>Bills</span><b>${r.bills}</b></div><div class="kpi"><span>Average bill</span><b>${inr(r.avg_bill)}</b></div>
+      ${has("expenses")?`<div class="kpi"><span>Expenses</span><b>${inr(r.expenses)}</b></div><div class="kpi"><span>Left after expenses</span><b style="color:${r.left<0?"var(--badc)":"var(--okc)"}">${inr(r.left)}</b></div>`:""}</div>
+    ${r.bills?`<div class="card" style="margin-bottom:14px"><div style="background:var(--green-bg);color:var(--green);border-radius:12px;padding:10px 14px;font-size:14px">💡 ${days===1?"Today":"In the last "+days+" days"}: ${r.bills} bills, ${inr(r.sales)}${days>1&&best.sales?`. Best day ${new Date(best.day+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"short"})} (${inr(best.sales)})`:""}${busy.hour!=null?`. Busiest around ${hr(busy.hour)}`:""}${r.top[0]?`. Top seller: ${esc(r.top[0].name)}`:""}.</div></div>`:""}
+    <div class="grid g2">
+      ${days>1?`<div class="card"><h3>Sales by day</h3><div class="bars">${r.series.map(d=>`<div class="b" title="${d.day}: ${inr(d.sales)} · ${d.bills} bills"><i class="${d.day===r.to?"today":""}" style="height:${Math.round(d.sales/max*140)}px"></i>${days<=31?`<small>${lbl(d.day)}</small>`:""}</div>`).join("")}</div></div>`:""}
+      <div class="card"><h3>Busy hours</h3>${r.hours.length?`<div class="bars">${[...Array(24).keys()].filter(h=>h>=6||r.hours.some(x=>x.hour===h)).map(h=>{const x=r.hours.find(y=>y.hour===h)||{sales:0,bills:0};return `<div class="b" title="${hr(h)}: ${x.bills} bills · ${inr(x.sales)}"><i style="height:${Math.round(x.sales/hmax*140)}px"></i><small>${h%3===0?hr(h).replace(" ",""):""}</small></div>`}).join("")}</div>`:'<p class="small muted">No bills yet.</p>'}</div>
+      <div class="card"><h3>Top sellers</h3>${r.top.length?r.top.map(t=>`<div class="hbar"><span class="lab">${emoFor(t.name,"")} ${esc(t.name)} <span class="small muted">× ${fmtQ(t.qty)}</span></span><span class="tr"><i style="width:${Math.round(t.amount/tmax*100)}%"></i></span><span class="v">${inr(t.amount)}</span></div>`).join(""):'<p class="small muted">No sales yet.</p>'}</div>
+      <div class="card"><h3>How customers paid</h3>${r.bills?`<div class="split">${Object.entries(r.modes).map(([k,v])=>`<i style="width:${v/mt*100}%;background:${modeC[k]||"#888"}"></i>`).join("")}</div>
+        <div class="legend">${Object.entries(r.modes).map(([k,v])=>`<span style="--c:${modeC[k]||"#888"}">${({upi:"UPI",cash:"Cash",card:"Card",credit:"Credit",online:"Swiggy/Zomato"})[k]||k} ${inr(v)} (${Math.round(v/mt*100)}%)</span>`).join("")}</div>`:'<p class="small muted">No sales yet.</p>'}
+        ${r.channels.length>1?`<h3 style="margin-top:14px">Where orders came from</h3>${r.channels.map(c=>`<div class="tot"><span>${esc(({shop:"Counter",link:"Order link",qr:"QR",swiggy:"Swiggy",zomato:"Zomato"})[c.channel]||c.channel)}</span><b>${c.bills} · ${inr(c.amount)}</b></div>`).join("")}`:""}</div>
+      ${has("expenses")&&r.expense_categories.length?`<div class="card"><h3>Where the money went</h3>${r.expense_categories.map(e=>`<div class="hbar"><span class="lab">${esc(e.category)}</span><span class="tr"><i style="width:${Math.round(e.amount/r.expenses*100)}%;background:#E5484D"></i></span><span class="v">${inr(e.amount)}</span></div>`).join("")}</div>`:""}
+    </div>`;
+  document.querySelectorAll("[data-rd]").forEach(b=>b.onclick=()=>viewReports(Number(b.dataset.rd)));
+}
+
+/* ---------- expenses */
+const EXP_CATS=["Milk","Vegetables","Groceries","Gas","Rent","Salary","Electricity","Transport","Packing","Repairs","Other"];
+async function viewExpenses(day){
+  let r;try{r=await api("/api/app/expenses"+(day?"?day="+day:""));}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const isToday=r.day===r.today,cats=[...new Set([...r.categories,...EXP_CATS])].slice(0,14);
+  let cat=cats[0],mode="cash";
+  const sh=(d,n)=>{const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+  $("v").innerHTML=`<div class="grid g2" style="align-items:start">${isToday?`<div class="card"><h3>Money spent</h3>
+      <label>Amount (₹)</label><input id="ea" type="number" min="1" inputmode="decimal" placeholder="0" style="font:800 26px var(--head)">
+      <label>For</label><div class="chips" style="flex-wrap:wrap" id="ecats">${cats.map((c,i)=>`<button data-ec="${esc(c)}" class="${i?"":"on"}">${esc(c)}</button>`).join("")}</div>
+      <label>Paid by</label><div class="seg">${[["cash","Cash (from drawer)"],["upi","UPI"],["card","Card"]].map(([k,l])=>`<button data-em="${k}" class="${k===mode?"on":""}">${l}</button>`).join("")}</div>
+      <label>Note (optional)</label><input id="en" placeholder="5 litres from Aavin">
+      <div class="err" id="ee"></div><button class="btn pri" id="eadd" style="width:100%;padding:14px">Save expense</button></div>`:""}
+    <div class="card"><div style="display:flex;gap:6px;align-items:center;margin-bottom:8px"><button class="btn sm" id="pv">‹</button><input type="date" id="dt" value="${r.day}" max="${r.today}" style="width:auto;margin:0;padding:6px 10px"><button class="btn sm" id="nx" ${isToday?"disabled":""}>›</button><div style="flex:1"></div><b style="font:800 22px var(--head)">${inr(r.total)}</b></div>
+      ${r.expenses.length?`<table class="t">${r.expenses.map(e=>`<tr><td><b>${esc(e.category)}</b><div class="small muted">${new Date(e.at).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})} · ${esc(e.mode.toUpperCase())}${e.by_name?" · "+esc(e.by_name):""}${e.note?" · "+esc(e.note):""}</div></td><td style="text-align:right"><b>${inr(e.amount)}</b>${isToday&&isOwner()?`<div><a href="#" data-del="${e.id}" class="small">Remove</a></div>`:""}</td></tr>`).join("")}</table>`:'<p class="small muted">Nothing spent on this day.</p>'}
+      <p class="small muted">Cash expenses come out of the drawer, so Close the day counts them.</p></div></div>`;
+  $("pv").onclick=()=>viewExpenses(sh(r.day,-1));$("nx").onclick=()=>viewExpenses(sh(r.day,1)>=r.today?null:sh(r.day,1));$("dt").onchange=e=>viewExpenses(e.target.value);
+  document.querySelectorAll("[data-del]").forEach(a=>a.onclick=async e=>{e.preventDefault();try{await api(`/api/app/expenses/${a.dataset.del}/delete`,{});await refreshBoot();viewExpenses();}catch(x){toast(x.message,true)}});
+  if(!isToday)return;
+  document.querySelectorAll("[data-ec]").forEach(b=>b.onclick=()=>{cat=b.dataset.ec;document.querySelectorAll("[data-ec]").forEach(x=>x.classList.toggle("on",x===b));});
+  document.querySelectorAll("[data-em]").forEach(b=>b.onclick=()=>{mode=b.dataset.em;document.querySelectorAll("[data-em]").forEach(x=>x.classList.toggle("on",x===b));});
+  $("eadd").onclick=async()=>{try{await api("/api/app/expenses",{amount:Number($("ea").value),category:cat,mode,note:$("en").value});toast("Saved");await refreshBoot();viewExpenses();}catch(e){$("ee").textContent=e.message;}};
+  setTimeout(()=>$("ea")&&$("ea").focus(),50);
+}
+
+/* ---------- item picker shared by quick bill, table bill and edit */
+// A picture for every item without uploading photos: picked from the item's name.
+const EMO=[[/rose ?milk|badam|milk(?!shake)|lassi/i,"🥛"],[/coffee|espresso|latte|cappuccino/i,"☕"],[/tea|chai/i,"🍵"],[/milkshake|shake|smoothie/i,"🥤"],
+  [/mojito|cooler|soda|lime|lemon|nimbu/i,"🍋"],[/watermelon/i,"🍉"],[/orange|mosambi|sweet lime/i,"🍊"],[/mango/i,"🥭"],[/grape/i,"🍇"],[/apple/i,"🍎"],[/pineapple/i,"🍍"],[/strawberr/i,"🍓"],[/juice/i,"🧃"],
+  [/falooda|ice ?cream|sundae|scoop|kulfi/i,"🍨"],[/burger/i,"🍔"],[/sandwich|sub\b/i,"🥪"],[/pizza/i,"🍕"],[/fries|chips|wedges/i,"🍟"],[/shawarma|wrap|roll|frankie/i,"🌯"],
+  [/chicken|wings|tandoor|kebab|grill/i,"🍗"],[/egg|omelette/i,"🍳"],[/puff|samosa|momo|dumpling/i,"🥟"],[/biryani|rice|meals|thali/i,"🍛"],[/noodle|maggi|pasta/i,"🍜"],
+  [/dosa|idli|uttapam|vada|pongal/i,"🫓"],[/cake|pastry|brownie/i,"🍰"],[/biscuit|cookie|good ?day|parle/i,"🍪"],[/bread|bun|toast/i,"🍞"],[/chocolate|dairy milk|kitkat/i,"🍫"],
+  [/atta|flour|dal|rice|rava|sugar|salt/i,"🌾"],[/oil|ghee/i,"🫙"],[/water|bisleri/i,"💧"],[/soap|shampoo|detergent/i,"🧼"],[/haircut|hair|beard|shave|trim/i,"✂️"],
+  [/facial|spa|massage|wax|threading/i,"💆"],[/train|gym|session|workout|yoga|zumba/i,"🏋️"],[/diet|consult/i,"🥗"],[/class|tuition|course|lesson/i,"📚"],[/fee/i,"🧾"],[/bag|cover/i,"🛍️"]];
+const emoFor=(n,c)=>(EMO.find(([r])=>r.test(n))||EMO.find(([r])=>r.test(c||""))||[0,{cafe:"🍽️",takeaway:"🥡",retail:"🛒",service:"⭐"}[btype()]||"⭐"])[1];
+const hueFor=s=>{let h=0;for(const ch of String(s))h=(h*31+ch.charCodeAt(0))%360;return h;};
+function pickerHtml(){
+  const cats={};S.db.items.forEach(i=>(cats[i.category]||=[]).push(i));
+  const names=Object.keys(cats);
+  if(!S.db.items.length)return `<div class="card" style="text-align:center;padding:34px"><div style="font-size:46px">${emoFor("",btype())}</div><h2>Add your ${menuWord().toLowerCase()} first</h2><p class="muted">${isOwner()?"Add the things you sell with their prices. It takes a minute.":"Ask the owner to add items."}</p>${isOwner()?`<button class="btn pri" onclick="go('menu')">Open ${menuWord()}</button>`:""}</div>`;
+  return `<div class="tools"><input id="find" placeholder="${has("barcode")?"Scan barcode or search "+S.db.items.length+" items":"Search "+S.db.items.length+" items"}" autocomplete="off" style="margin:0">${has("barcode")&&"BarcodeDetector" in window?'<button class="tbtn" id="cam" title="Scan with camera" aria-label="Scan with camera">📷</button>':""}</div>
+    ${names.length>1?`<div class="chips"><button class="on" data-chip="">All</button>${names.map(c=>`<button data-chip="${esc(c)}">${esc(c)}</button>`).join("")}</div>`:""}`+
+    names.map(c=>`<div class="catw" data-catw="${esc(c)}"><div class="cat">${emoFor(c,c)} ${esc(c)} <em>${cats[c].length}</em></div><div class="items">${cats[c].map(i=>{const out=has("stock")&&i.stock!=null&&i.stock<=0,low=has("stock")&&i.stock!=null&&i.stock<=(i.low_stock??0);
+      return `<button class="it" data-i="${i.id}" data-s="${esc((i.name+" "+c+" "+(i.barcode||"")).toLowerCase())}" style="--h:${hueFor(c)}">${has("stock")&&i.stock!=null?`<span class="stk ${low?"low":""}">${out?"Out":fmtQ(i.stock)+" left"}</span>`:""}<span class="qb" hidden></span>
+        <div class="pic">${emoFor(i.name,c)}</div><div class="nm">${esc(i.name)}</div><div class="pr">${inr(i.price)}${i.unit?` <small>/ ${esc(i.unit)}</small>`:""}</div></button>`}).join("")}</div></div>`).join("");
+}
+function updBadges(cart){
+  const q={};cart.forEach(l=>q[l.item_id]=(q[l.item_id]||0)+l.qty);
+  document.querySelectorAll(".it[data-i]").forEach(b=>{const n=q[b.dataset.i]||0,e=b.querySelector(".qb");if(e){e.hidden=!n;e.textContent=n;}});
+}
+function wirePicker(cart,after){
+  document.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const it=S.db.items.find(x=>x.id==b.dataset.i);const l=cart.find(x=>x.item_id===it.id&&!x.note);l?l.qty++:cart.push({item_id:it.id,name:it.name,price:it.price,qty:1});
+    b.classList.remove("pop");void b.offsetWidth;b.classList.add("pop");after();updBadges(cart);});
+  document.querySelectorAll("[data-chip]").forEach(b=>b.onclick=()=>{document.querySelectorAll("[data-chip]").forEach(x=>x.classList.toggle("on",x===b));
+    document.querySelectorAll("[data-catw]").forEach(w=>w.style.display=!b.dataset.chip||w.dataset.catw===b.dataset.chip?"":"none");});
+  updBadges(cart);
+  const f=$("find");if(f)f.oninput=()=>{const q=f.value.trim().toLowerCase();document.querySelectorAll("[data-s]").forEach(b=>b.style.display=!q||b.dataset.s.includes(q)?"":"none");
+    document.querySelectorAll("[data-catw]").forEach(w=>w.style.display=[...w.querySelectorAll("[data-s]")].some(b=>b.style.display!=="none")?"":"none");};
+  // A USB/Bluetooth barcode scanner types the code and presses Enter.
+  const addCode=code=>{const it=S.db.items.find(x=>x.barcode&&x.barcode===code.trim());if(!it)return false;
+    const l=cart.find(x=>x.item_id===it.id&&!x.note);l?l.qty++:cart.push({item_id:it.id,name:it.name,price:it.price,qty:1});beep();after();return true;};
+  if(f)f.onkeydown=e=>{if(e.key!=="Enter")return;e.preventDefault();const v=f.value.trim();if(!v)return;
+    if(addCode(v)){f.value="";f.oninput();return;}
+    const vis=[...document.querySelectorAll("[data-s]")].filter(b=>b.style.display!=="none");
+    if(vis.length===1){vis[0].click();f.value="";f.oninput();}else if(has("barcode")&&/^\d{6,}$/.test(v))toast("No product has barcode "+v,true);};
+  const cam=$("cam");if(cam)cam.onclick=()=>scanCamera(code=>{if(!addCode(code))toast("No product has barcode "+code,true);});
+  if(f&&has("barcode"))setTimeout(()=>f.focus(),50);
+}
+const fmtQ=n=>Number.isInteger(+n)?String(n):(+n).toFixed(2);
+async function scanCamera(onCode){
+  let stream;
+  const m=modal(`<h3>Scan barcode</h3><video id="cv" playsinline muted style="width:100%;border-radius:10px;background:#000"></video><p class="small muted">Hold the barcode inside the frame.</p><div style="text-align:right"><button class="btn" id="cx">Close</button></div>`);
+  const stop=()=>{try{stream.getTracks().forEach(t=>t.stop())}catch{} m.remove();};
+  m.querySelector("#cx").onclick=stop;
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    const v=m.querySelector("#cv");v.srcObject=stream;await v.play();
+    const det=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","code_39","qr_code"]});
+    const tick=async()=>{if(!document.body.contains(m))return;try{const r=await det.detect(v);if(r.length){stop();onCode(r[0].rawValue);return;}}catch{} requestAnimationFrame(tick);};
+    tick();
+  }catch(e){m.querySelector(".small").textContent="Couldn't open the camera. Allow camera access, or type the code.";}
+}
+function cartHtml(cart,withNotes){
+  return cart.length?cart.map((l,i)=>`<div class="line"><div style="flex:1">${esc(l.name)}<div class="small muted">${inr(l.price)}${withNotes?` · <a href="#" data-note="${i}">${l.note?esc(l.note):"add note"}</a>`:""}</div></div><div class="q"><button data-d="${i}" data-n="-1" aria-label="Less">−</button><b>${l.qty}</b><button data-d="${i}" data-n="1" aria-label="More">+</button></div><b style="min-width:64px;text-align:right">${inr(l.price*l.qty)}</b></div>`).join(""):`<div class="empty"><div class="big">🛍️</div><b>No items yet</b><div class="small">Tap an item to add it. Tap again to add one more.</div></div>`;
+}
+function wireCart(cart,after){
+  document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{const l=cart[b.dataset.d];l.qty+=Number(b.dataset.n);if(l.qty<1)cart.splice(b.dataset.d,1);after();updBadges(cart);});
+  document.querySelectorAll("[data-note]").forEach(a=>a.onclick=e=>{e.preventDefault();const l=cart[a.dataset.note];const n=prompt("Note for the kitchen (e.g. less spicy)",l.note||"");if(n!==null){l.note=n.trim().slice(0,60);after();}});
+}
+
+/* ---------- quick bill (counter / takeaway, paid now) */
+function setupSteps(){
+  if(!isOwner())return null;
+  const st=[[S.db.items.length>0,`Add your ${menuWord().toLowerCase()}`,()=>go("menu")],[!!set("upi_id"),"Add your UPI ID",()=>go("shop")],
+    ...(has("tables")?[[!!S.db.has_tables,"Add your tables",()=>go("tables")]]:[]),...(has("staff")?[[!!S.db.has_staff,"Add a cashier login",()=>go("staff")]]:[]),
+    [matchMedia("(display-mode: standalone)").matches||LS.get("on_installed")==="1","Install the app on this device",()=>installApp()]];
+  const done=st.filter(x=>x[0]).length;
+  if(done===st.length||LS.get("on_setup_hide")===S.db.profile.shop_code)return null;
+  return {done,total:st.length,next:st.find(x=>!x[0])};
+}
+function viewBill(){
+  const bt=btype();
+  const types=bt==="cafe"?[["takeaway","Takeaway"],["dine_in",has("tables")?"Dine-in, pay now":"Dine-in"]]:bt==="takeaway"?[["takeaway","Takeaway"],["counter","Eat here"]]:[];
+  if(types.length&&!types.find(x=>x[0]===S.type))S.type=types[0][0];
+  if(!types.length)S.type="counter";
+  S.channel=S.channel||"shop";
+  const pays=[["upi","UPI"],["cash","Cash"],["card","Card"],...(has("credit")?[["credit","Credit"]]:[])];
+  const appt=S.apptBill,su=setupSteps();
+  $("v").innerHTML=`${su?`<div class="setup"><span class="n">${su.done}/${su.total}</span><div style="flex:1"><b>Get started:</b> ${esc(su.next[1])}</div><button class="btn sm pri" id="sudo">Do it</button><button class="x" id="sux" aria-label="Hide">✕</button></div>`:""}
+  ${appt?`<div class="setup">📅 <div style="flex:1">Billing the appointment for <b>${esc(appt.name)}</b>${appt.service?" · "+esc(appt.service):""}</div><button class="btn sm" id="apx">Not now</button></div>`:""}
+  <div class="pos"><div>${pickerHtml()}</div>
+  <div class="cart" id="cartp"><div class="grab"></div><div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><h3 style="margin:0">This bill</h3><button class="btn sm" onclick="go('bills')">${ic("bills",16)} Past bills</button></div>
+    <div style="display:flex;flex-direction:column;gap:6px;margin-top:10px">
+    ${has("online_orders")?`<div class="seg">${[["shop","Shop"],["swiggy","Swiggy"],["zomato","Zomato"]].map(([k,l])=>`<button data-ch="${k}" class="${S.channel===k?"on":""}">${l}</button>`).join("")}</div>`:""}
+    ${types.length>1?`<div class="seg" id="types">${types.map(([k,l])=>`<button data-t="${k}" class="${S.type===k?"on":""}">${l}</button>`).join("")}</div>`:""}
+    ${has("credit")?`<div id="custbox"></div>`:""}</div>
+    <div id="lines" style="margin:8px 0;min-height:60px"></div><div id="tots"></div>
+    ${S.channel!=="shop"?`<p class="small muted">Paid by ${S.channel==="swiggy"?"Swiggy":"Zomato"} — no cash taken. Use the ${S.channel==="swiggy"?"Swiggy":"Zomato"} prices.</p>`:`<div class="seg" style="margin-bottom:10px">${pays.map(([k,l])=>`<button data-p="${k}" class="${S.pay===k?"on":""}">${l}</button>`).join("")}</div>`}
+    <div class="err" id="e"></div><button class="btn pri charge" id="charge"><span>${S.channel!=="shop"?"Save order":"Charge"}</span><span id="chamt">→</span></button></div></div>
+  <div class="mbar" id="mbar"><div><small id="mbn">No items yet</small><b id="mbt">₹0</b></div><button class="btn pri" id="mbgo">Charge →</button></div>`;
+  if($("sudo"))$("sudo").onclick=()=>su.next[2]();
+  if($("sux"))$("sux").onclick=()=>{LS.set("on_setup_hide",S.db.profile.shop_code);viewBill();};
+  if($("apx"))$("apx").onclick=()=>{S.apptBill=null;viewBill();};
+  wirePicker(S.cart,()=>{$("e").textContent="";paint();});
+  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{S.type=b.dataset.t;viewBill();});
+  document.querySelectorAll("[data-ch]").forEach(b=>b.onclick=()=>{S.channel=b.dataset.ch;if(S.channel!=="shop")S.type="takeaway";viewBill();});
+  document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{S.pay=b.dataset.p;document.querySelectorAll("[data-p]").forEach(x=>x.classList.toggle("on",x===b));drawCust();});
+  $("charge").onclick=charge;
+  $("mbgo").onclick=()=>{if(!S.cart.length)return toast("Tap an item to add it first");$("cartp").classList.add("open");$("mbar").style.display="none";};
+  $("cartp").querySelector(".grab").onclick=closeCart;
+  drawCust();paint();
+}
+function closeCart(){const c=$("cartp");if(c)c.classList.remove("open");const m=$("mbar");if(m)m.style.display="";}
+// Customer for the bill: needed for credit, optional otherwise.
+function drawCust(){
+  const box=$("custbox");if(!box)return;
+  const c=S.cust;
+  box.innerHTML=c?`<div class="line"><div style="flex:1">👤 <b>${esc(c.name)}</b><div class="small muted">${esc(c.phone||"")}${c.balance?` · owes ${inr(c.balance)}`:""}</div></div><button class="btn sm" id="cxx">Change</button></div>`
+    :`<button class="btn sm" id="cpick" style="width:100%">${S.pay==="credit"?"Pick customer for credit *":"Add customer (optional)"}</button>`;
+  if($("cxx"))$("cxx").onclick=()=>{S.cust=null;drawCust();};
+  if($("cpick"))$("cpick").onclick=()=>pickCustomer(c=>{S.cust=c;drawCust();});
+}
+async function pickCustomer(done){
+  const m=modal(`<h3>Customer</h3><input id="cq" placeholder="Search name or phone" autocomplete="off"><div id="cl" style="max-height:260px;overflow:auto;margin:6px 0"></div>
+    <details><summary class="small" style="cursor:pointer">New customer</summary><label>Name</label><input id="cn"><label>Phone (optional)</label><input id="cp" inputmode="tel"><div class="err" id="ce"></div><button class="btn pri" id="ca">Add and use</button></details>
+    <div style="text-align:right;margin-top:8px"><button class="btn" id="cx">Close</button></div>`);
+  m.querySelector("#cx").onclick=()=>m.remove();
+  const load=async()=>{const r=await api("/api/app/customers?q="+encodeURIComponent(m.querySelector("#cq").value));
+    m.querySelector("#cl").innerHTML=r.customers.length?r.customers.map(c=>`<button class="btn" style="width:100%;justify-content:space-between;margin-bottom:6px" data-c="${c.id}"><b>${esc(c.name)}</b><span class="small muted">${esc(c.phone||"")}${c.balance>0?` · owes ${inr(c.balance)}`:""}</span></button>`).join(""):'<p class="small muted">No customers found.</p>';
+    m.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{done(r.customers.find(x=>x.id==b.dataset.c));m.remove();});};
+  let tmr;m.querySelector("#cq").oninput=()=>{clearTimeout(tmr);tmr=setTimeout(load,250);};
+  m.querySelector("#ca").onclick=async()=>{try{const name=m.querySelector("#cn").value,phone=m.querySelector("#cp").value;const r=await api("/api/app/customers",{name,phone});done({id:r.id,name:r.name,phone:r.phone,balance:0});m.remove();}catch(e){m.querySelector("#ce").textContent=e.message;}};
+  load();setTimeout(()=>m.querySelector("#cq").focus(),50);
+}
+function paint(){
+  const L=$("lines");if(!L)return;
+  L.innerHTML=cartHtml(S.cart,has("kitchen"));wireCart(S.cart,paint);
+  const sub=S.cart.reduce((a,l)=>a+l.price*l.qty,0),n=S.cart.reduce((a,l)=>a+l.qty,0);
+  const parcel=has("parcel")&&S.type==="takeaway"&&S.channel==="shop"&&S.cart.length?Number(set("parcel_charge")||0):0;
+  const total=Math.round(sub+parcel);
+  $("tots").innerHTML=S.cart.length?`${parcel?`<div class="tot"><span class="muted">Items</span><span>${inr(sub)}</span></div><div class="tot"><span class="muted">Parcel charge</span><span>${inr(parcel)}</span></div>`:""}<div class="grand"><span>TOTAL</span><span>${inr(total)}</span></div>`:"";
+  $("chamt").textContent=S.cart.length?inr(total)+" →":"→";
+  $("mbt").textContent=inr(total);$("mbn").textContent=n?`${n} item${n>1?"s":""} · tap Charge`:"No items yet · tap the menu to add";
+  if(!S.cart.length)closeCart();
+}
+async function charge(){
+  if(!S.cart.length){$("e").textContent="Add at least one item";return;}
+  if(S.pay==="credit"&&S.channel==="shop"&&!S.cust){$("e").textContent="Pick the customer to put this on credit";return;}
+  const btn=$("charge");btn.disabled=true;
+  try{
+    const d=await api("/api/app/bills",{lines:S.cart.map(l=>({item_id:l.item_id,qty:l.qty,note:l.note})),order_type:S.type,pay_mode:S.pay,channel:S.channel,customer_id:S.cust?S.cust.id:undefined});
+    if(S.apptBill){try{await api(`/api/app/appointments/${S.apptBill.id}/status`,{status:"done",bill_id:d.bill.id});}catch{} S.apptBill=null;}
+    S.cart=[];S.cust=null;S.channel="shop";closeCart();await refreshBoot();paidModal(d.bill);viewBill();
+    if(d.low_stock&&d.low_stock.length)toast("Low stock: "+d.low_stock.map(x=>`${x.name} (${fmtQ(x.stock)})`).join(", "),true);
+  }catch(e){$("e").textContent=e.message;btn.disabled=false;}
+}
+function paidModal(b){
+  if(set("auto_print")==="yes")printBill(b);
+  const label=b.pay_mode==="credit"?"Put on credit":b.pay_mode==="online"?"Order saved":"Paid";
+  const m=modal(`<div style="text-align:center"><div style="width:74px;height:74px;border-radius:50%;margin:0 auto 10px;display:flex;align-items:center;justify-content:center;font-size:38px;background:${b.pay_mode==="credit"?"var(--amber-bg)":"var(--green-bg)"};animation:pop .35s">${b.pay_mode==="credit"?"📒":"✓"}</div>
+    <div class="small muted" style="font-weight:700;letter-spacing:1px;text-transform:uppercase">${label}</div>
+    ${b.token_no?`<div style="margin-top:8px" class="muted small">Token</div><div style="font:800 64px/1 var(--head)">${b.token_no}</div>`:""}
+    <h2 style="font-size:40px;margin:6px 0">${inr(b.total)}</h2>
+    <p class="muted">Bill #${b.number} · ${esc(b.channel&&b.channel!=="shop"?b.channel.toUpperCase():b.pay_mode.toUpperCase())}${b.table_label?" · "+esc(b.table_label):""}${b.customer_name?" · "+esc(b.customer_name):""}</p>
+    <div style="display:flex;gap:8px"><button class="btn" style="flex:1" id="pp">Print bill</button><button class="btn pri" style="flex:1" id="nb">Next bill →</button></div></div>`);
+  m.querySelector("#pp").onclick=()=>printBill(b);m.querySelector("#nb").onclick=()=>m.remove();
+}
+async function refreshBoot(){try{S.db=await api("/api/app/boot");drawStats();}catch{}}
+
+/* ---------- tables and running bills */
+async function refreshTables(){const r=await api("/api/app/tables");S.tables=r.tables;if(S.view==="tables"&&!S.cur)drawTables();}
+async function viewTables(){
+  if(S.cur)return viewTable(S.cur);
+  $("v").innerHTML=`<div class="small muted">Loading tables…</div>`;
+  try{await refreshTables();}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;}
+}
+function drawTables(){
+  const T=S.tables||[],busy=T.filter(t=>t.open);
+  const areas={};T.forEach(t=>(areas[t.area||""]||=[]).push(t));
+  $("v").innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><span class="small muted">${busy.length} of ${T.length} tables busy · running ${inr(busy.reduce((a,t)=>a+t.open.total,0))}</span><div class="sp" style="flex:1"></div>${isOwner()?'<button class="btn sm" id="mt">Manage tables</button>':""}</div>
+    ${T.length?Object.entries(areas).map(([a,arr])=>`${a?`<div class="cat">${esc(a)}</div>`:""}<div class="tbls">${arr.map(t=>`<button class="tbl ${t.open?"busy":""}" data-tb="${t.id}">${t.qr_pending?`<span class="bd">${t.qr_pending} QR</span>`:""}<b>${esc(t.label)}</b>
+      ${t.open?`<div>${inr(t.open.total)} · ${t.open.qty||0} items</div><div class="small muted">Bill #${t.open.number} · since ${new Date(t.open.created_at).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</div>`:`<div class="small muted">Free</div>`}</button>`).join("")}</div>`).join("")
+    :`<div class="card"><h3>No tables yet</h3><p class="small muted">${isOwner()?"Add your tables to take running orders.":"Ask the owner to add tables."}</p>${isOwner()?'<button class="btn pri" id="mt2">Add tables</button>':""}</div>`}`;
+  document.querySelectorAll("[data-tb]").forEach(b=>b.onclick=()=>{S.cur=Number(b.dataset.tb);S.tcart=[];viewTable(S.cur);});
+  [$("mt"),$("mt2")].forEach(b=>b&&(b.onclick=manageTables));
+}
+async function viewTable(id){
+  const t=(S.tables||[]).find(x=>x.id===id);if(!t){S.cur=null;return viewTables();}
+  let bill=null;
+  if(t.open){try{bill=(await api("/api/app/bills/"+t.open.id)).bill;}catch(e){toast(e.message,true);}}
+  S.bill=bill;
+  $("v").innerHTML=`<div style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><button class="btn sm" id="bk">‹ All tables</button><h2 style="margin:0">${esc(t.label)}</h2><span class="small muted">${bill?"Bill #"+bill.number+" · running":"Free"}</span></div>
+  <div class="pos"><div>${pickerHtml()}</div>
+  <div class="card cart">
+    ${bill?`<h3>On the bill</h3><div>${bill.lines.map(l=>`<div class="line"><div style="flex:1">${l.qty}× ${esc(l.name)}${l.note?`<div class="small" style="color:var(--red)">${esc(l.note)}</div>`:""}<div class="small muted">${l.kot==="sent"?"In kitchen":l.kot==="ready"?"Ready":""}</div></div><b>${inr(l.qty*l.price)}</b><button class="btn sm" data-rl="${l.id}" aria-label="Remove ${esc(l.name)}">✕</button></div>`).join("")}</div>
+      <div class="tot" style="font-weight:600;margin-top:6px"><span>Running total</span><span>${inr(bill.subtotal)}</span></div>`:""}
+    <h3 style="margin-top:12px">${bill?"Add more":"New order"}</h3><div id="lines" style="min-height:40px"></div>
+    <div class="err" id="e"></div>
+    <button class="btn pri" id="send" style="width:100%;margin-top:6px">${has("kitchen")?"Send to kitchen":"Add to bill"}</button>
+    ${bill?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px"><button class="btn" id="pb">Print bill</button><button class="btn" id="mv">Move table</button>
+      <button class="btn pri" id="st" style="grid-column:span 2">Settle ${inr(bill.subtotal)}</button><button class="btn dgr sm" id="cn" style="grid-column:span 2">Cancel this bill</button></div>`:""}
+  </div></div>`;
+  $("bk").onclick=()=>{S.cur=null;viewTables();};
+  const draw=()=>{$("lines").innerHTML=cartHtml(S.tcart,has("kitchen"));wireCart(S.tcart,draw);$("e").textContent="";};
+  wirePicker(S.tcart,draw);draw();
+  $("send").onclick=async()=>{
+    if(!S.tcart.length){$("e").textContent="Tap items to add them first";return;}
+    $("send").disabled=true;
+    try{const r=await api(`/api/app/tables/${id}/add`,{lines:S.tcart.map(l=>({item_id:l.item_id,qty:l.qty,note:l.note}))});
+      if(has("kitchen")&&set("kot_print")==="yes")printKot(t.label+" · Bill #"+r.bill.number,r.kot_lines);
+      S.tcart=[];toast(has("kitchen")?"Sent to kitchen":"Added");await refreshTables();viewTable(id);}catch(e){$("e").textContent=e.message;$("send").disabled=false;}
+  };
+  if(!bill)return;
+  document.querySelectorAll("[data-rl]").forEach(b=>b.onclick=()=>{const l=bill.lines.find(x=>x.id==b.dataset.rl);
+    const needPw=!isOwner()&&l.kot!=="none";
+    confirmModal("Remove "+esc(l.name)+"?",needPw?"The kitchen already has this item, so the owner's password is needed.":"This takes it off the running bill.","Remove",needPw,async(pw,mm)=>{
+      const q=mm.querySelector("#rq");await api(`/api/app/bills/${bill.id}/lines/${l.id}/remove`,{owner_password:pw,qty:q?Number(q.value):l.qty});await refreshTables();viewTable(id);},
+      l.qty>1?`<label>How many to remove</label><input id="rq" type="number" min="1" max="${l.qty}" value="${l.qty}">`:"");
+  });
+  $("pb").onclick=()=>printBill(bill);
+  $("mv").onclick=()=>{const free=S.tables.filter(x=>!x.open&&x.id!==id);
+    if(!free.length)return toast("No free table to move to",true);
+    const m=modal(`<h3>Move ${esc(t.label)} to…</h3><div class="tbls">${free.map(x=>`<button class="tbl" data-to="${x.id}"><b>${esc(x.label)}</b></button>`).join("")}</div><div style="text-align:right;margin-top:10px"><button class="btn" id="mx">Back</button></div>`);
+    m.querySelector("#mx").onclick=()=>m.remove();
+    m.querySelectorAll("[data-to]").forEach(b=>b.onclick=async()=>{try{await api(`/api/app/bills/${bill.id}/move`,{table_id:Number(b.dataset.to)});m.remove();S.cur=Number(b.dataset.to);await refreshTables();viewTable(S.cur);}catch(e){toast(e.message,true)}});
+  };
+  $("st").onclick=()=>settle(bill,id);
+  $("cn").onclick=()=>confirmModal("Cancel "+esc(t.label)+"'s bill?","Needs the owner's password. The bill stays in history marked cancelled and the table becomes free.","Cancel bill",true,async pw=>{
+    await api(`/api/app/bills/${bill.id}/cancel`,{owner_password:pw,reason:"Cancelled at table"});S.cur=null;toast("Bill cancelled");await refreshBoot();viewTables();});
+}
+function settle(bill,tableId){
+  let pay=S.pay;
+  const m=modal(`<h3>Settle bill #${bill.number}</h3><div class="tot"><span class="muted">Items</span><span>${inr(bill.subtotal)}</span></div>
+    <label>Discount (₹)${isOwner()?"":" — up to 10% without the owner"}</label><input id="dc" type="number" min="0" value="0" inputmode="decimal">
+    <div class="tot" style="font-size:20px;font-weight:600;margin:8px 0"><span>To pay</span><span id="tp">${inr(Math.round(bill.subtotal))}</span></div>
+    ${set("upi_id")?`<p class="small muted">UPI: <b>${esc(set("upi_id"))}</b></p>`:""}
+    <div class="seg">${[["upi","UPI"],["cash","Cash"],["card","Card"]].map(([k,l])=>`<button data-sp="${k}" class="${pay===k?"on":""}">${l}</button>`).join("")}</div>
+    <div class="err" id="se"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn" id="sx">Back</button><button class="btn pri" id="so">Mark paid</button></div>`);
+  const dc=m.querySelector("#dc");dc.oninput=()=>{m.querySelector("#tp").textContent=inr(Math.round(bill.subtotal-Math.min(bill.subtotal,Math.max(0,Number(dc.value)||0))));m.querySelector("#se").textContent="";};
+  m.querySelectorAll("[data-sp]").forEach(b=>b.onclick=()=>{pay=b.dataset.sp;m.querySelectorAll("[data-sp]").forEach(x=>x.classList.toggle("on",x===b));});
+  m.querySelector("#sx").onclick=()=>m.remove();
+  m.querySelector("#so").onclick=async()=>{try{const r=await api(`/api/app/bills/${bill.id}/pay`,{pay_mode:pay,discount:Number(dc.value)||0});m.remove();S.cur=null;await refreshBoot();await refreshTables();paidModal(r.bill);}catch(e){m.querySelector("#se").textContent=e.message;}};
+}
+function manageTables(){
+  const T=S.tables||[];
+  const m=modal(`<h3>Manage tables</h3>
+    <div style="display:flex;gap:6px;align-items:end"><div style="flex:1"><label>Quick add: Table 1 to</label><input id="qc" type="number" min="1" max="60" value="${Math.max(10,T.length)}"></div><button class="btn" id="qa">Add</button></div>
+    <div style="display:flex;gap:6px;align-items:end"><div style="flex:1"><label>Or one table</label><input id="nl" placeholder="Garden 1"></div><div style="flex:1"><label>Area (optional)</label><input id="na" placeholder="First floor"></div><button class="btn" id="na1">Add</button></div>
+    <div style="max-height:300px;overflow:auto;margin-top:10px"><table class="t">${T.map(t=>`<tr><td><input data-lb="${t.id}" value="${esc(t.label)}" style="margin:0"></td><td><input data-ar="${t.id}" value="${esc(t.area)}" placeholder="Area" style="margin:0"></td><td style="white-space:nowrap"><button class="btn sm" data-sv="${t.id}">Save</button> <button class="btn sm dgr" data-dl="${t.id}" ${t.open?"disabled title='Has a running bill'":""}>Remove</button></td></tr>`).join("")}</table></div>
+    <div class="err" id="te"></div><div style="text-align:right"><button class="btn" id="tx">Done</button></div>`);
+  const re=async()=>{await refreshTables();m.remove();manageTables();};
+  const fail=e=>m.querySelector("#te").textContent=e.message;
+  m.querySelector("#tx").onclick=()=>{m.remove();drawTables();};
+  m.querySelector("#qa").onclick=async()=>{try{const r=await api("/api/app/tables",{count:Number(m.querySelector("#qc").value)});toast(r.added+" tables added");re();}catch(e){fail(e)}};
+  m.querySelector("#na1").onclick=async()=>{try{await api("/api/app/tables",{label:m.querySelector("#nl").value,area:m.querySelector("#na").value});re();}catch(e){fail(e)}};
+  m.querySelectorAll("[data-sv]").forEach(b=>b.onclick=async()=>{const id=b.dataset.sv,t=T.find(x=>x.id==id);try{await api("/api/app/tables",{id,label:m.querySelector(`[data-lb="${id}"]`).value,area:m.querySelector(`[data-ar="${id}"]`).value,sort:t.sort});toast("Saved");re();}catch(e){fail(e)}});
+  m.querySelectorAll("[data-dl]").forEach(b=>b.onclick=async()=>{try{await api(`/api/app/tables/${b.dataset.dl}/delete`,{});re();}catch(e){fail(e)}});
+}
+
+/* ---------- QR orders from customers' phones */
+async function viewQr(){$("v").innerHTML=`<div class="small muted">Loading…</div>`;try{drawQr((await api("/api/app/qr-orders")).orders);}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;}}
+function drawQr(orders){
+  if(document.querySelector(".modal-bg"))return;
+  const pend=orders.filter(o=>o.status==="pending"),done=orders.filter(o=>o.status!=="pending");
+  const card=o=>`<div class="card" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">${esc(o.table_label||"Table")}</b><span class="small muted">${new Date(o.created_at).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</span></div>
+    <div style="margin:6px 0">${o.lines.map(l=>`${l.qty}× ${esc(l.name)}`).join("<br>")}</div>${o.note?`<div class="small" style="color:var(--red)">Note: ${esc(o.note)}</div>`:""}
+    <div style="display:flex;gap:8px;align-items:center;margin-top:6px"><b>${inr(o.total)}</b><div style="flex:1"></div>${o.status==="pending"?`<button class="btn dgr sm" data-rj="${o.id}">Reject</button><button class="btn pri sm" data-ac="${o.id}">Accept${has("kitchen")?" & send to kitchen":""}</button>`:`<span class="pill ${o.status==="accepted"?"g":"r"}">${esc(o.status)}</span>`}</div></div>`;
+  $("v").innerHTML=`<div class="grid g2"><div><h3>Waiting (${pend.length})</h3>${pend.length?pend.map(card).join(""):'<div class="card muted small">No new orders. New QR orders appear here with a beep.</div>'}</div><div><h3>Earlier today</h3>${done.length?done.map(card).join(""):'<div class="card muted small">Nothing yet.</div>'}</div></div>`;
+  document.querySelectorAll("[data-ac]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{const r=await api(`/api/app/qr-orders/${b.dataset.ac}/accept`,{});
+    if(has("kitchen")&&set("kot_print")==="yes")printKot(r.table.label+" · QR · Bill #"+r.bill.number,r.kot_lines);toast("Added to "+r.table.label);S.qrN=Math.max(0,S.qrN-1);viewQr();}catch(e){toast(e.message,true);viewQr();}});
+  document.querySelectorAll("[data-rj]").forEach(b=>b.onclick=async()=>{try{await api(`/api/app/qr-orders/${b.dataset.rj}/reject`,{});S.qrN=Math.max(0,S.qrN-1);viewQr();}catch(e){toast(e.message,true);}});
+}
+
+/* ---------- kitchen screen (open /kitchen on the kitchen tablet) */
+async function viewKitchen(){$("v").innerHTML=`<div class="small muted">Loading…</div>`;try{await refreshKitchen();}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;}}
+async function refreshKitchen(){
+  const r=await api("/api/app/kitchen");if(S.view!=="kitchen")return;
+  if(r.tickets.length>(S.kN||0)&&S.kN!=null)beep();S.kN=r.tickets.length;
+  const age=d=>Math.floor((Date.now()-new Date(d))/60000);
+  $("v").innerHTML=`<div class="small muted" style="margin-bottom:10px">${r.tickets.length} ticket(s) waiting · tap Ready when the food goes out${location.pathname!=="/kitchen"?` · <a href="/kitchen" target="_blank">Open full-screen kitchen view</a>`:""}</div>
+    ${r.tickets.length?`<div class="kds">${r.tickets.map(k=>{const a=age(k.sent_at);return `<div class="tk ${a>=20?"late":a>=10?"mid":""}"><h4><span>${esc(k.table_label||({takeaway:"Takeaway",counter:"Counter",dine_in:"Dine-in"}[k.order_type]))}</span><span class="small muted">#${k.number} · ${a} min</span></h4>
+      ${k.lines.map(l=>`<div class="ln"><b>${l.qty}×</b> ${esc(l.name)}${l.note?`<div class="nt">» ${esc(l.note)}</div>`:""}</div>`).join("")}
+      <button class="btn pri" style="width:100%;margin-top:8px" data-rd="${k.lines.map(l=>l.id).join(",")}">Ready</button></div>`}).join("")}</div>`:`<div class="card muted">All clear — no orders waiting.</div>`}`;
+  document.querySelectorAll("[data-rd]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api("/api/app/kitchen/ready",{line_ids:b.dataset.rd.split(",").map(Number)});S.kN--;refreshKitchen();}catch(e){toast(e.message,true);b.disabled=false;}});
+}
+
+/* ---------- bills: any day, print again, edit or cancel today's bills, close the day */
+async function viewBills(day){
+  $("v").innerHTML=`<div class="small muted">Loading…</div>`;
+  let r,rep;try{[r,rep]=await Promise.all([api("/api/app/bills"+(day?"?day="+day:"")),api("/api/app/day-report"+(day?"?day="+day:""))]);rep=rep.report;}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  S.billsDay=r.day;
+  const isToday=r.day===r.today,list=r.bills.filter(b=>b.status!=="open");
+  const sh=(d,n)=>{const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+  $("v").innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px">
+    <button class="btn sm" id="pv">‹ Prev</button><input type="date" id="dt" value="${r.day}" max="${r.today}" style="width:auto;margin:0"><button class="btn sm" id="nx" ${isToday?"disabled":""}>Next ›</button>
+    <div style="flex:1"></div>${isOwner()?`<button class="btn sm" id="csv">Download (Excel)</button>${isToday?`<button class="btn sm pri" id="cl">${rep.closed?"Close day again":"Close day"}</button>`:""}`:""}</div>
+    ${isOwner()||isToday?`<div class="stats"><div class="stat"><span>Sales</span><b>${inr(rep.sales)}</b></div><div class="stat"><span>Paid bills</span><b>${rep.bills}</b></div>${isOwner()?`<div class="stat"><span>Cash${rep.credit_collected&&rep.credit_collected.cash?" (in drawer)":""}</span><b>${inr(rep.cash_in_hand??rep.cash)}</b></div>${rep.credit_given?`<div class="stat"><span>Given on credit</span><b>${inr(rep.credit_given)}</b></div>`:""}${rep.credit_collected&&(rep.credit_collected.cash+rep.credit_collected.upi+rep.credit_collected.card)?`<div class="stat"><span>Credit paid back</span><b>${inr(rep.credit_collected.cash+rep.credit_collected.upi+rep.credit_collected.card)}</b></div>`:""}${rep.online?`<div class="stat"><span>Swiggy / Zomato</span><b>${inr(rep.online)}</b></div>`:""}<div class="stat"><span>UPI</span><b>${inr(rep.upi)}</b></div>${rep.card?`<div class="stat"><span>Card</span><b>${inr(rep.card)}</b></div>`:""}`:""}<div class="stat"><span>Cancelled</span><b>${rep.cancelled}</b></div>${isToday&&rep.open_bills?`<div class="stat"><span>Tables running</span><b>${rep.open_bills} · ${inr(rep.open_amount)}</b></div>`:""}</div>`:""}
+    ${rep.closed?`<div class="banner warn" style="background:var(--light);color:var(--ink)">Day closed at ${tm(rep.closed.at)}${rep.closed.by?" by "+esc(rep.closed.by):""}.</div>`:""}
+    ${list.length?`<div class="card" style="padding:6px 10px;overflow:auto"><table class="t"><tr><th>#</th><th>Time</th><th>Items</th><th>Amount</th><th>Paid by</th><th></th></tr>${list.map(b=>`<tr style="${b.status==="cancelled"?"opacity:.55":""}">
+      <td>${b.number}</td><td>${new Date(b.paid_at||b.created_at).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}<div class="small muted">${esc(b.billed_by||"")}</div></td>
+      <td>${b.lines.map(l=>`${l.qty}× ${esc(l.name)}`).join(", ")}${b.table_label||b.customer_name||b.member_name||b.token_no||(b.channel&&b.channel!=="shop")?`<div class="small muted">${[b.table_label,b.customer_name||b.member_name,b.token_no?"Token "+b.token_no:"",b.channel&&b.channel!=="shop"?b.channel:""].filter(Boolean).map(esc).join(" · ")}</div>`:""}${b.cancel_reason&&b.status==="cancelled"?`<div class="small muted">${esc(b.cancel_reason)}</div>`:""}</td>
+      <td><b>${inr(b.total)}</b>${b.edits?`<div class="small muted">edited</div>`:""}</td><td>${b.status==="cancelled"?'<span class="pill r">Cancelled</span>':esc(b.pay_mode.toUpperCase())}</td>
+      <td style="white-space:nowrap">${b.status==="paid"?`<button class="btn sm" data-pr="${b.id}">Print</button>`:""}${isToday&&b.status==="paid"?` <button class="btn sm" data-ed="${b.id}">Edit</button> <button class="btn sm dgr" data-c="${b.id}">Cancel</button>`:""}</td></tr>`).join("")}</table></div>`
+    :`<div class="card muted">No bills on this day.</div>`}`;
+  const again=()=>viewBills(r.day===r.today?null:r.day);
+  $("pv").onclick=()=>viewBills(sh(r.day,-1));$("nx").onclick=()=>viewBills(sh(r.day,1)>=r.today?null:sh(r.day,1));$("dt").onchange=e=>viewBills(e.target.value);
+  const find=id=>r.bills.find(x=>x.id==id);
+  document.querySelectorAll("[data-pr]").forEach(b=>b.onclick=()=>printBill(find(b.dataset.pr)));
+  document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>confirmModal("Cancel bill #"+find(b.dataset.c).number+"?","Needs the owner's password. The bill stays in history marked cancelled. Give the money back to the customer yourself.","Cancel bill",true,async(pw,m)=>{
+      await api(`/api/app/bills/${b.dataset.c}/cancel`,{owner_password:pw,reason:m.querySelector("#cr").value});toast("Bill cancelled");await refreshBoot();again();},`<label>Reason</label><input id="cr" value="Customer cancelled">`));
+  document.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>editBill(find(b.dataset.ed),again));
+  if($("csv"))$("csv").onclick=async()=>{try{const res=await fetch("/api/app/day-report.csv?day="+r.day,{headers:{authorization:"Bearer "+S.tok}});if(!res.ok)throw new Error("Couldn't download");
+    const a=document.createElement("a");a.href=URL.createObjectURL(await res.blob());a.download=S.db.profile.shop_code+"-"+r.day+".csv";a.click();}catch(e){toast(e.message,true)}};
+  if($("cl"))$("cl").onclick=()=>closeDay(false,again);
+}
+async function closeDay(force,again){
+  try{const d=await api("/api/app/day-close",{force});const x=d.report;
+    const m=modal(`<h3>Day closed — ${esc(x.day)}</h3><div class="stats"><div class="stat"><span>Sales</span><b>${inr(x.sales)}</b></div><div class="stat"><span>Bills</span><b>${x.bills}</b></div><div class="stat"><span>Cash</span><b>${inr(x.cash)}</b></div><div class="stat"><span>UPI</span><b>${inr(x.upi)}</b></div>${x.card?`<div class="stat"><span>Card</span><b>${inr(x.card)}</b></div>`:""}<div class="stat"><span>Cancelled</span><b>${x.cancelled} · ${inr(x.cancelled_amount)}</b></div>${x.expenses?`<div class="stat"><span>Expenses</span><b>${inr(x.expenses)}</b></div>`:""}</div>
+      <p class="small muted">Count the cash drawer: it should have ${inr(x.cash_in_hand??x.cash)} from today${x.credit_collected&&x.credit_collected.cash?` (including ${inr(x.credit_collected.cash)} credit paid back)`:""}.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="cp">Print summary</button><button class="btn pri" id="cx">Done</button></div>`);
+    m.querySelector("#cx").onclick=()=>{m.remove();again();};
+    m.querySelector("#cp").onclick=()=>printHtml(`<div class="c big">${esc(S.db.profile.shop_name)}</div><div class="c b">DAY CLOSE ${esc(x.day)}</div><hr><table>
+      ${[["Paid bills",x.bills],["Sales","₹"+x.sales],["Cash","₹"+x.cash],["UPI","₹"+x.upi],["Card","₹"+x.card],["Cancelled",x.cancelled+" (₹"+x.cancelled_amount+")"]].map(([a,b])=>`<tr><td>${a}</td><td class="r">${b}</td></tr>`).join("")}</table><hr>
+      <table>${x.items.map(i=>`<tr><td>${esc(i.name)}</td><td class="r">${i.qty}</td><td class="r">${i.amount}</td></tr>`).join("")}</table><hr><div class="c">Closed ${tm(new Date())}</div>`);
+  }catch(e){
+    if(e.data&&e.data.open_bills)confirmModal("Tables still running",esc(e.message),"Close anyway",false,async()=>closeDay(true,again));
+    else toast(e.message,true);
+  }
+}
+function editBill(b,again){
+  // Start from what's on the bill; items already billed keep the price the customer was charged.
+  const cart=[];b.lines.forEach(l=>{const c=cart.find(x=>x.item_id===l.item_id);c?c.qty+=l.qty:cart.push({item_id:l.item_id,name:l.name,price:l.price,qty:l.qty});});
+  let mode=b.pay_mode;
+  const m=modal(`<h3>Edit bill #${b.number}</h3><p class="small muted">Change quantities or add items. Needs the owner's password.</p>
+    <div id="el"></div><label>Add an item</label><select id="ea"><option value="">Choose…</option>${S.db.items.map(i=>`<option value="${i.id}">${esc(i.name)} — ${inr(i.price)}</option>`).join("")}</select>
+    <label>Discount (₹)</label><input id="ed" type="number" min="0" value="${b.discount||0}">
+    <div class="tot" style="font-weight:600"><span>Was</span><span>${inr(b.total)}</span></div><div class="tot" style="font-weight:600;font-size:18px"><span>Now</span><span id="en">—</span></div><div id="ediff" class="banner warn" style="margin:6px 0"></div>
+    <div class="seg" id="em">${[["upi","UPI"],["cash","Cash"],["card","Card"]].map(([k,l])=>`<button data-em="${k}" class="${mode===k?"on":""}">${l}</button>`).join("")}</div>
+    <label>Reason</label><input id="er" value="Changed order"><label>Owner password</label><input id="ep" type="password" autocomplete="off">
+    <div class="err" id="ee"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="ex">Back</button><button class="btn pri" id="es">Save changes</button></div>`);
+  const draw=()=>{const el=m.querySelector("#el");el.innerHTML=cartHtml(cart,false);
+    el.querySelectorAll("[data-d]").forEach(x=>x.onclick=()=>{const l=cart[x.dataset.d];l.qty+=Number(x.dataset.n);if(l.qty<1)cart.splice(x.dataset.d,1);draw();});
+    const sub=cart.reduce((a,l)=>a+l.price*l.qty,0),now=Math.round(sub+(b.extra||0)-Math.min(sub,Math.max(0,Number(m.querySelector("#ed").value)||0))),d=now-b.total;
+    m.querySelector("#en").textContent=inr(now);
+    const dv=m.querySelector("#ediff");dv.style.display=d?"":"none";dv.textContent=d>0?`Collect ${inr(d)} more from the customer by:`:`Give back ${inr(-d)} to the customer by:`;
+    m.querySelector("#em").style.display=d?"":"none";};
+  m.querySelector("#ea").onchange=e=>{const it=S.db.items.find(x=>x.id==e.target.value);if(it){const c=cart.find(x=>x.item_id===it.id);c?c.qty++:cart.push({item_id:it.id,name:it.name,price:it.price,qty:1});}e.target.value="";draw();};
+  m.querySelector("#ed").oninput=draw;
+  m.querySelectorAll("[data-em]").forEach(x=>x.onclick=()=>{mode=x.dataset.em;m.querySelectorAll("[data-em]").forEach(y=>y.classList.toggle("on",y===x));});
+  m.querySelector("#ex").onclick=()=>m.remove();
+  m.querySelector("#es").onclick=async()=>{const pw=m.querySelector("#ep").value;
+    if(!cart.length){m.querySelector("#ee").textContent="A bill needs at least one item. Cancel it instead.";return;}
+    if(!pw){m.querySelector("#ee").textContent="Enter the owner password";return;}
+    try{const r=await api(`/api/app/bills/${b.id}/edit`,{owner_password:pw,lines:cart.map(l=>({item_id:l.item_id,qty:l.qty})),discount:Number(m.querySelector("#ed").value)||0,reason:m.querySelector("#er").value,diff_mode:mode});
+      m.remove();toast(r.difference>0?`Saved. Collect ${inr(r.difference)}.`:r.difference<0?`Saved. Give back ${inr(-r.difference)}.`:"Saved");await refreshBoot();again();}catch(e){m.querySelector("#ee").textContent=e.message;}};
+  draw();
+}
+function itemFields(it={}){
+  const tr=it.stock!=null;
+  return `<label>Name</label><input id="fn" value="${esc(it.name||"")}" placeholder="${btype()==="retail"?"Parle-G 100g":btype()==="service"?"Haircut":"Rose Milk"}">
+    <div class="grid g2"><div><label>Category</label><input id="fc" value="${esc(it.category||"")}" placeholder="General" list="cats"></div>
+    <div><label>Selling price (₹)</label><input id="fp" type="number" min="1" step="any" inputmode="decimal" value="${it.price??""}"></div></div>
+    ${btype()==="retail"?`<label>Unit (optional)</label><input id="fu" value="${esc(it.unit||"")}" placeholder="pkt, kg, pc">`:""}
+    ${has("barcode")?`<label>Barcode (scan it into this box)</label><input id="fb" value="${esc(it.barcode||"")}" inputmode="numeric" autocomplete="off">`:""}
+    ${has("stock")?`<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="ft" ${tr?"checked":""} style="width:auto;margin:0"> Track stock for this item</label>
+      <div class="grid g2" id="fsb" ${tr?"":"hidden"}><div><label>${tr?"In stock now":"Opening stock"}</label><input id="fs" type="number" min="0" step="any" value="${tr?fmtQ(it.stock):""}" ${tr?"disabled title='Change it from the Stock tab'":""}></div><div><label>Warn when at or below</label><input id="fl" type="number" min="0" step="any" value="${it.low_stock??""}"></div></div>`:""}`;
+}
+function wireItemFields(root){const t=root.querySelector("#ft");if(t)t.onchange=()=>root.querySelector("#fsb").hidden=!t.checked;
+  if(root.querySelector("#fb"))root.querySelector("#fb").onkeydown=e=>{if(e.key==="Enter")e.preventDefault();};}
+function readItemFields(root,id){
+  const q=k=>root.querySelector(k);
+  return {id,name:q("#fn").value.trim(),category:q("#fc").value,price:Number(q("#fp").value),unit:q("#fu")?q("#fu").value:"",barcode:q("#fb")?q("#fb").value:"",
+    track_stock:q("#ft")?q("#ft").checked:false,stock:q("#fs")?q("#fs").value:"",low_stock:q("#fl")?q("#fl").value:""};
+}
+function viewMenu(){
+  const items=S.db.items,w=menuWord();
+  $("v").innerHTML=`<div class="grid g2"><div class="card" id="addc"><h3>Add ${btype()==="retail"?"a product":btype()==="service"?"a service":"an item"}</h3>${itemFields()}
+    <datalist id="cats">${[...new Set(items.map(i=>i.category))].map(c=>`<option>${esc(c)}</option>`).join("")}</datalist>
+    <div class="err" id="e"></div><button class="btn pri" id="add">Add</button></div>
+    <div class="card"><h3>Your ${w.toLowerCase()} (${items.length})</h3>${items.length?`<input id="mf" placeholder="Search" style="margin-bottom:6px"><table class="t">${items.map(i=>`<tr data-row="${esc(i.name.toLowerCase())}"><td>${esc(i.name)}<div class="small muted">${esc(i.category)}${i.barcode?" · "+esc(i.barcode):""}${i.stock!=null&&has("stock")?" · stock "+fmtQ(i.stock):""}</div></td><td>${inr(i.price)}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" data-ed="${i.id}">Edit</button> <button class="btn sm dgr" data-rm="${i.id}">Remove</button></td></tr>`).join("")}</table>`:'<p class="muted small">Nothing yet.</p>'}</div></div>`;
+  wireItemFields($("addc"));
+  if($("mf"))$("mf").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("[data-row]").forEach(r=>r.style.display=r.dataset.row.includes(q)?"":"none");};
+  $("add").onclick=async()=>{const b=readItemFields($("addc"));
+    if(!b.name){$("e").textContent="Enter the name";return;} if(!(b.price>=1)){$("e").textContent="Selling price must be at least ₹1";return;}
+    try{await api("/api/app/items",b);await refreshBoot();toast("Added");viewMenu();$("fn").focus();}catch(e){$("e").textContent=e.message;}};
+  document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>confirmModal("Remove "+esc(items.find(x=>x.id==b.dataset.rm).name)+"?","It disappears from billing. Old bills keep it.","Remove",false,async()=>{await api(`/api/app/items/${b.dataset.rm}/delete`,{});await refreshBoot();viewMenu();}));
+  document.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>{const it=items.find(x=>x.id==b.dataset.ed);
+    const m=modal(`<h3>Edit</h3>${itemFields(it)}<div class="err" id="ee"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="ex">Close</button><button class="btn pri" id="es">Save</button></div>`);
+    wireItemFields(m);m.querySelector("#ex").onclick=()=>m.remove();
+    m.querySelector("#es").onclick=async()=>{const d=readItemFields(m,it.id);if(!(d.price>=1)){m.querySelector("#ee").textContent="Selling price must be at least ₹1";return;}
+      try{await api("/api/app/items",d);m.remove();await refreshBoot();viewMenu();}catch(e){m.querySelector("#ee").textContent=e.message;}};
+  });
+}
+
+/* ---------- stock */
+async function viewStock(){
+  let r;try{r=await api("/api/app/stock");}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const tr=r.items.filter(i=>i.stock!=null),un=r.items.filter(i=>i.stock==null);
+  $("v").innerHTML=`<div class="stats"><div class="stat"><span>Items tracked</span><b>${tr.length}</b></div><div class="stat"><span>Low or out</span><b style="color:${r.low?"var(--red)":"inherit"}">${r.low}</b></div>${isOwner()?`<div class="stat"><span>Stock value (selling price)</span><b>${inr(r.value)}</b></div>`:""}</div>
+    <div class="grid g2"><div class="card" style="overflow:auto"><input id="sf" placeholder="Search" style="margin-bottom:6px"><table class="t"><tr><th>Item</th><th>In stock</th><th></th></tr>${tr.map(i=>{const low=i.stock<=(i.low_stock??0);return `<tr data-row="${esc((i.name+" "+(i.barcode||"")).toLowerCase())}"><td>${esc(i.name)}<div class="small muted">${esc(i.category)}${i.low_stock!=null?" · warn at "+fmtQ(i.low_stock):""}</div></td>
+      <td><b style="color:${low?"var(--red)":"inherit"}">${fmtQ(i.stock)}</b> ${esc(i.unit||"")}${i.stock<=0?' <span class="pill r">Out</span>':low?' <span class="pill r">Low</span>':""}</td>
+      <td style="white-space:nowrap;text-align:right"><button class="btn sm pri" data-in="${i.id}">+ Stock in</button>${isOwner()?` <button class="btn sm" data-ct="${i.id}">Count</button>`:""}</td></tr>`}).join("")}</table>
+      ${un.length?`<p class="small muted">${un.length} item(s) aren't tracked. Turn on "Track stock" when editing them in ${menuWord()}.</p>`:""}</div>
+    <div class="card"><h3>Recent stock in / corrections</h3>${r.recent.length?`<table class="t">${r.recent.map(x=>`<tr><td>${esc(x.name)}<div class="small muted">${tm(x.at)} · ${esc(x.by_name||"")}${x.note?" · "+esc(x.note):""}</div></td><td style="color:${x.change<0?"var(--red)":"var(--green,#2E9E5B)"}"><b>${x.change>0?"+":""}${fmtQ(x.change)}</b><div class="small muted">${x.reason==="restock"?"came in":x.note==="Opening stock"?"opening":"count fixed"}</div></td></tr>`).join("")}</table>`:'<p class="small muted">Nothing yet.</p>'}</div></div>`;
+  $("sf").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("[data-row]").forEach(x=>x.style.display=x.dataset.row.includes(q)?"":"none");};
+  const it=id=>r.items.find(x=>x.id==id);
+  document.querySelectorAll("[data-in]").forEach(b=>b.onclick=()=>{const i=it(b.dataset.in);
+    const m=modal(`<h3>Stock in: ${esc(i.name)}</h3><p class="small muted">Now ${fmtQ(i.stock)} ${esc(i.unit||"")}</p><label>How many came in</label><input id="q" type="number" min="0" step="any" inputmode="decimal"><label>Note (optional)</label><input id="n" placeholder="From distributor, invoice no."><div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Add stock</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();setTimeout(()=>m.querySelector("#q").focus(),50);
+    m.querySelector("#o").onclick=async()=>{try{await api(`/api/app/items/${i.id}/stock`,{qty:Number(m.querySelector("#q").value),note:m.querySelector("#n").value});m.remove();toast("Stock updated");await refreshBoot();viewStock();}catch(e){m.querySelector("#e2").textContent=e.message;}};});
+  document.querySelectorAll("[data-ct]").forEach(b=>b.onclick=()=>{const i=it(b.dataset.ct);
+    const m=modal(`<h3>Count: ${esc(i.name)}</h3><p class="small muted">The app says ${fmtQ(i.stock)}. Enter what's actually on the shelf.</p><label>On the shelf now</label><input id="q" type="number" min="0" step="any" value="${fmtQ(Math.max(0,i.stock))}"><label>Reason</label><input id="n" placeholder="Damaged, expired, miscount"><div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save count</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();
+    m.querySelector("#o").onclick=async()=>{try{await api(`/api/app/items/${i.id}/stock`,{mode:"count",count:Number(m.querySelector("#q").value),note:m.querySelector("#n").value});m.remove();toast("Count saved");await refreshBoot();viewStock();}catch(e){m.querySelector("#e2").textContent=e.message;}};});
+}
+
+/* ---------- credit (udhaar) book */
+const wa=(phone,text)=>`https://wa.me/${phone&&phone.length===10?"91"+phone:phone||""}?text=${encodeURIComponent(text)}`;
+async function viewCredit(q=""){
+  let r;try{r=await api("/api/app/customers?q="+encodeURIComponent(q));}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const owing=r.customers.filter(c=>c.balance>0);
+  $("v").innerHTML=`<div class="stats"><div class="stat"><span>Customers owing</span><b>${owing.length}</b></div><div class="stat"><span>Total to collect</span><b>${inr(r.total_due)}</b></div></div>
+    <div style="display:flex;gap:8px;margin-bottom:10px"><input id="cq" placeholder="Search name or phone" value="${esc(q)}" style="margin:0"><button class="btn pri" id="nc">New customer</button></div>
+    <div class="card" style="overflow:auto">${r.customers.length?`<table class="t"><tr><th>Customer</th><th>Owes</th><th>Last</th><th></th></tr>${r.customers.map(c=>`<tr><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.phone||"")}</div></td><td><b style="color:${c.balance>0?"var(--red)":"inherit"}">${inr(c.balance)}</b></td><td class="small muted">${c.last_at?tm(c.last_at):""}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" data-op="${c.id}">Open</button>${c.balance>0?` <button class="btn sm pri" data-pay="${c.id}">Received</button>`:""}</td></tr>`).join("")}</table>`:'<p class="small muted">No customers yet. Put a bill on credit from Billing, or add one here.</p>'}</div>`;
+  let tmr;$("cq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>viewCredit(e.target.value).then(()=>{const i=$("cq");i.focus();i.setSelectionRange(i.value.length,i.value.length);}),300);};
+  $("nc").onclick=()=>custForm({},()=>viewCredit(q));
+  const find=id=>r.customers.find(x=>x.id==id);
+  document.querySelectorAll("[data-pay]").forEach(b=>b.onclick=()=>receive(find(b.dataset.pay),()=>viewCredit(q)));
+  document.querySelectorAll("[data-op]").forEach(b=>b.onclick=()=>openCustomer(b.dataset.op,()=>viewCredit(q)));
+}
+function custForm(c,after){
+  const m=modal(`<h3>${c.id?"Edit":"New"} customer</h3><label>Name</label><input id="n" value="${esc(c.name||"")}"><label>Phone</label><input id="p" inputmode="tel" value="${esc(c.phone||"")}"><label>Note</label><input id="t" value="${esc(c.note||"")}" placeholder="Door no., limit"><div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save</button></div>`);
+  m.querySelector("#x").onclick=()=>m.remove();
+  m.querySelector("#o").onclick=async()=>{try{await api("/api/app/customers",{id:c.id,name:m.querySelector("#n").value,phone:m.querySelector("#p").value,note:m.querySelector("#t").value});m.remove();after();}catch(e){m.querySelector("#e2").textContent=e.message;}};
+}
+function receive(c,after){
+  let mode="cash";
+  const m=modal(`<h3>Money received from ${esc(c.name)}</h3><p class="small muted">Owes ${inr(c.balance)}</p><label>Amount (₹)</label><input id="a" type="number" min="1" value="${Math.max(0,c.balance)}" inputmode="decimal">
+    <div class="seg" style="margin-top:8px">${[["cash","Cash"],["upi","UPI"],["card","Card"]].map(([k,l])=>`<button data-m="${k}" class="${k===mode?"on":""}">${l}</button>`).join("")}</div>
+    <div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save</button></div>`);
+  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{mode=b.dataset.m;m.querySelectorAll("[data-m]").forEach(x=>x.classList.toggle("on",x===b));});
+  m.querySelector("#x").onclick=()=>m.remove();
+  m.querySelector("#o").onclick=async()=>{try{const r=await api(`/api/app/customers/${c.id}/pay`,{amount:Number(m.querySelector("#a").value),mode});m.remove();toast(r.balance>0?`Saved. ${c.name} still owes ${inr(r.balance)}`:"Saved. All cleared.");after();}catch(e){m.querySelector("#e2").textContent=e.message;}};
+}
+async function openCustomer(id,after){
+  const r=await api("/api/app/customers/"+id),c=r.customer,shop=S.db.profile.shop_name;
+  const m=modal(`<div style="display:flex;justify-content:space-between;align-items:start"><div><h3 style="margin:0">${esc(c.name)}</h3><div class="small muted">${esc(c.phone||"")}${c.note?" · "+esc(c.note):""}</div></div><b style="font-size:20px;color:${c.balance>0?"var(--red)":"inherit"}">${inr(c.balance)}</b></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0">${c.balance>0?`<button class="btn sm pri" id="rc">Received money</button>`:""}${c.phone&&c.balance>0?`<a class="btn sm" target="_blank" rel="noopener" href="${wa(c.phone,`Hello ${c.name}, this is ${shop}. Your pending amount is ${inr(c.balance)}. Please pay when you can${set("upi_id")?" (UPI: "+set("upi_id")+")":""}. Thank you!`)}">WhatsApp reminder</a>`:""}<button class="btn sm" id="ed">Edit</button>${isOwner()&&c.balance<=0?`<button class="btn sm dgr" id="dl">Remove</button>`:""}</div>
+    <div style="max-height:320px;overflow:auto"><table class="t">${r.entries.map(e=>`<tr><td>${e.bill_id?`Bill #${e.number||""}`:esc(e.note||"Paid")}<div class="small muted">${tm(e.at)}${e.mode?" · "+esc(e.mode.toUpperCase()):""}${e.bill_id&&e.note&&!/^Bill #\d+$/.test(e.note)?" · "+esc(e.note):""}</div></td><td style="text-align:right;color:${e.amount>0?"var(--red)":"#2E9E5B"}"><b>${e.amount>0?"+":"−"}${inr(Math.abs(e.amount))}</b></td></tr>`).join("")||'<tr><td class="small muted">No entries.</td></tr>'}</table></div>
+    <div style="text-align:right;margin-top:8px"><button class="btn" id="x">Close</button></div>`);
+  m.querySelector("#x").onclick=()=>{m.remove();after();};
+  if(m.querySelector("#rc"))m.querySelector("#rc").onclick=()=>{m.remove();receive(c,after);};
+  m.querySelector("#ed").onclick=()=>{m.remove();custForm(c,after);};
+  if(m.querySelector("#dl"))m.querySelector("#dl").onclick=async()=>{try{await api(`/api/app/customers/${c.id}/delete`,{});m.remove();after();}catch(e){toast(e.message,true)}};
+}
+
+/* ---------- orders from the shop's link / counter QR */
+async function viewOrders(){
+  $("v").innerHTML=`<div class="small muted">Loading…</div>`;
+  try{const [r,l]=await Promise.all([api("/api/app/web-orders"),api("/api/app/link")]);S.link=location.origin+l.path;drawOrders(r.orders);}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;}
+}
+function drawOrders(orders){
+  const link=S.link||"",src=has("order_link")?"link":"qr";
+  const groups=[["pending","New"],["accepted","Packing"],["ready","Ready for pickup"]];
+  const card=o=>`<div class="card" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(o.name||"Counter QR")}${o.phone?` · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a>`:""}</b><span class="small muted">${new Date(o.created_at).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</span></div>
+    ${o.kind==="delivery"?`<div class="small"><span class="pill">Delivery</span> ${esc(o.address||"")}</div>`:""}
+    <div style="margin:6px 0">${o.lines.map(l=>`${l.qty}× ${esc(l.name)}`).join("<br>")}</div>${o.note?`<div class="small" style="color:var(--red)">Note: ${esc(o.note)}</div>`:""}
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:6px"><b>${inr(o.total)}</b><div style="flex:1"></div>
+    ${o.status==="pending"?`<button class="btn sm dgr" data-a="reject" data-o="${o.id}">Reject</button><button class="btn sm pri" data-a="accept" data-o="${o.id}">Accept</button>`:
+      o.status==="accepted"?`<button class="btn sm" data-a="ready" data-o="${o.id}">Mark ready</button><button class="btn sm pri" data-bill="${o.id}">Bill it</button>`:
+      o.status==="ready"?`${o.phone?`<a class="btn sm" target="_blank" rel="noopener" href="${wa(o.phone,`Hello ${o.name}, your order from ${S.db.profile.shop_name} is ready${o.kind==="delivery"?" and on the way":" for pickup"}. Total ${inr(o.total)}.`)}">WhatsApp</a>`:""}<button class="btn sm pri" data-bill="${o.id}">Bill it</button>`:
+      `<span class="pill ${o.status==="done"?"g":"r"}">${o.status==="done"?"Billed":"Rejected"}</span>`}</div></div>`;
+  const done=orders.filter(o=>["done","rejected"].includes(o.status));
+  $("v").innerHTML=`<div class="card" style="margin-bottom:12px;display:flex;gap:12px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:220px"><b>${src==="link"?"Your shop's order link":"Counter QR code"}</b><div class="small muted">${src==="link"?"Share it on WhatsApp or print the QR. Customers order and pick up or get delivery.":"Put this QR at the counter. Customers order from their phone and you call their token."}</div><div class="small" style="word-break:break-all;margin-top:4px">${esc(link)}</div></div>
+    <button class="btn sm" id="cp">Copy link</button><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent("Order from "+S.db.profile.shop_name+": "+link)}">Share on WhatsApp</a><button class="btn sm" id="pq">Print QR</button>${isOwner()?'<button class="btn sm" id="nl">New link</button>':""}</div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">${groups.map(([k,l])=>{const g=orders.filter(o=>o.status===k);return `<div><h3>${l} (${g.length})</h3>${g.map(card).join("")||'<div class="card small muted">None</div>'}</div>`}).join("")}
+      <div><h3>Done today</h3>${done.map(card).join("")||'<div class="card small muted">None</div>'}</div></div>`;
+  $("cp").onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(link);toast("Link copied");};
+  $("pq").onclick=()=>{const w=window.open("","_blank");if(!w)return toast("Allow pop-ups to print",true);
+    w.document.write(`<html><head><title>QR</title><style>body{font-family:Poppins,Arial;text-align:center;padding:20mm}svg{width:90mm;height:90mm}h1{margin:0 0 4mm}</style></head><body><h1>${esc(S.db.profile.shop_name)}</h1><h2>${src==="link"?"Scan to order":"Scan to order — we'll call your token"}</h2>${qrSvg(link)}<p>${esc(link.replace(/^https?:\/\//,""))}</p><script>setTimeout(()=>print(),300)<\/script></body></html>`);w.document.close();};
+  if($("nl"))$("nl").onclick=()=>confirmModal("Make a new link?","The old link and printed QR will stop working.","Make new link",false,async()=>{const l=await api("/api/app/link?new=1");S.link=location.origin+l.path;viewOrders();});
+  document.querySelectorAll("[data-a]").forEach(b=>b.onclick=async()=>{b.disabled=true;try{await api(`/api/app/web-orders/${b.dataset.o}/${b.dataset.a}`,{});if(b.dataset.a!=="ready")S.woN=Math.max(0,(S.woN||0)-1);drawOrders((await api("/api/app/web-orders")).orders);}catch(e){toast(e.message,true);b.disabled=false;}});
+  document.querySelectorAll("[data-bill]").forEach(b=>b.onclick=()=>{const o=orders.find(x=>x.id==b.dataset.bill);let pay="upi";
+    const m=modal(`<h3>Bill order · ${inr(o.total)}</h3><p class="small muted">${o.lines.map(l=>`${l.qty}× ${esc(l.name)}`).join(", ")}</p><div class="seg">${[["upi","UPI"],["cash","Cash"],["card","Card"]].map(([k,l])=>`<button data-m="${k}" class="${k===pay?"on":""}">${l}</button>`).join("")}</div><div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Mark paid</button></div>`);
+    m.querySelectorAll("[data-m]").forEach(x=>x.onclick=()=>{pay=x.dataset.m;m.querySelectorAll("[data-m]").forEach(y=>y.classList.toggle("on",y===x));});
+    m.querySelector("#x").onclick=()=>m.remove();
+    m.querySelector("#o").onclick=async()=>{try{const r=await api(`/api/app/web-orders/${o.id}/bill`,{pay_mode:pay});m.remove();await refreshBoot();paidModal(r.bill);drawOrders((await api("/api/app/web-orders")).orders);}catch(e){m.querySelector("#e2").textContent=e.message;}};});
+}
+
+/* ---------- members and fees */
+async function viewMembers(filter=S.mf||"all",q=""){
+  S.mf=filter;
+  let r;try{r=await api("/api/app/members?q="+encodeURIComponent(q));}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const list=r.members.filter(x=>filter==="all"||x.state===filter||(filter==="due"&&x.state==="overdue"));
+  const pill={overdue:'<span class="pill r">Overdue</span>',due:'<span class="pill" style="background:var(--amber-bg);color:var(--amber)">Due soon</span>',paid:'<span class="pill g">Paid</span>',none:""};
+  const word=btype()==="service"?"member":"customer";
+  $("v").innerHTML=`<div class="stats"><div class="stat"><span>Active ${word}s</span><b>${r.counts.all}</b></div>${has("fees")?`<div class="stat"><span>Overdue</span><b style="color:${r.counts.overdue?"var(--red)":"inherit"}">${r.counts.overdue}</b></div><div class="stat"><span>Due in 5 days</span><b>${r.counts.due}</b></div><div class="stat"><span>Overdue fees</span><b>${inr(r.due_amount)}</b></div>`:""}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center">${has("fees")?`<div class="seg" style="flex:0 0 auto">${[["all","All"],["due","Due / overdue"],["paid","Paid"]].map(([k,l])=>`<button data-f="${k}" class="${filter===k?"on":""}">${l}</button>`).join("")}</div>`:""}
+      <input id="mq" placeholder="Search name or phone" value="${esc(q)}" style="margin:0;flex:1;min-width:160px"><button class="btn pri" id="nm">Add ${word}</button></div>
+    <div class="card" style="overflow:auto">${list.length?`<table class="t"><tr><th>Name</th><th>Plan</th>${has("fees")?"<th>Next due</th><th></th>":""}<th></th></tr>${list.map(x=>`<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.phone||"")}</div></td><td>${esc(x.plan||"—")}${x.fee?`<div class="small muted">${inr(x.fee)} / ${x.months>1?x.months+" months":"month"}</div>`:""}</td>
+      ${has("fees")?`<td>${x.next_due?esc(x.next_due):"—"}</td><td>${pill[x.state]||""}</td>`:""}
+      <td style="text-align:right;white-space:nowrap">${has("fees")&&x.fee?`<button class="btn sm pri" data-col="${x.id}">Collect fee</button> `:""}${has("fees")&&x.phone&&(x.state==="overdue"||x.state==="due")?`<a class="btn sm" target="_blank" rel="noopener" href="${wa(x.phone,`Hello ${x.name}, this is ${S.db.profile.shop_name}. Your ${x.plan||""} fee of ${inr(x.fee)} is due on ${x.next_due}.${set("upi_id")?" UPI: "+set("upi_id")+".":""} Thank you!`)}">Remind</a> `:""}<button class="btn sm" data-mo="${x.id}">Open</button></td></tr>`).join("")}</table>`:`<p class="small muted">${r.counts.all?"Nobody in this list.":"No "+word+"s yet. Add your first one."}</p>`}</div>`;
+  document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>viewMembers(b.dataset.f,$("mq").value));
+  let tmr;$("mq").oninput=e=>{clearTimeout(tmr);tmr=setTimeout(()=>viewMembers(filter,e.target.value).then(()=>{const i=$("mq");i.focus();i.setSelectionRange(i.value.length,i.value.length);}),300);};
+  const again=()=>viewMembers(filter,$("mq")?$("mq").value:q);
+  $("nm").onclick=()=>memberForm({},again);
+  const find=id=>r.members.find(x=>x.id==id);
+  document.querySelectorAll("[data-col]").forEach(b=>b.onclick=()=>collectFee(find(b.dataset.col),again));
+  document.querySelectorAll("[data-mo]").forEach(b=>b.onclick=()=>openMember(find(b.dataset.mo),again));
+}
+function memberForm(x,after){
+  const plans=[...new Set((S.plans||[]))];
+  const m=modal(`<h3>${x.id?"Edit":"Add"} ${btype()==="service"?"member":"customer"}</h3><label>Name</label><input id="n" value="${esc(x.name||"")}"><label>Phone</label><input id="p" inputmode="tel" value="${esc(x.phone||"")}">
+    <div class="grid g2"><div><label>Plan / batch</label><input id="pl" value="${esc(x.plan||"")}" placeholder="Monthly, Morning batch"></div><div><label>Joined on</label><input id="j" type="date" value="${esc(x.joined||new Date(Date.now()+330*60000).toISOString().slice(0,10))}"></div></div>
+    ${has("fees")?`<div class="grid g2"><div><label>Fee (₹)</label><input id="f" type="number" min="0" value="${x.fee??""}"></div><div><label>Fee covers</label><select id="mo">${[1,2,3,6,12].map(k=>`<option value="${k}" ${(x.months||1)==k?"selected":""}>${k===1?"1 month":k+" months"}</option>`).join("")}</select></div></div>
+      <label>Next fee due on</label><input id="nd" type="date" value="${esc(x.next_due||"")}"><p class="small muted">Leave empty to make it due on the joining date.</p>`:""}
+    <label>Note</label><input id="t" value="${esc(x.note||"")}"><div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save</button></div>`);
+  m.querySelector("#x").onclick=()=>m.remove();
+  const q=k=>m.querySelector(k);
+  m.querySelector("#o").onclick=async()=>{try{await api("/api/app/members",{id:x.id,name:q("#n").value,phone:q("#p").value,plan:q("#pl").value,joined:q("#j").value,fee:q("#f")?q("#f").value:0,months:q("#mo")?q("#mo").value:1,next_due:q("#nd")?q("#nd").value:"",note:q("#t").value});m.remove();toast("Saved");after();}catch(e){q("#e2").textContent=e.message;}};
+}
+function collectFee(x,after){
+  let pay="upi";
+  const m=modal(`<h3>Collect fee: ${esc(x.name)}</h3><p class="small muted">${esc(x.plan||"")} · ${inr(x.fee)} for ${x.months>1?x.months+" months":"1 month"} · due ${esc(x.next_due||"today")}</p>
+    <label>How many periods</label><select id="pe">${[1,2,3,6,12].map(k=>`<option value="${k}">${k} × ${x.months>1?x.months+" months":"1 month"}</option>`).join("")}</select>
+    <label>Amount (₹)</label><input id="a" type="number" min="1" value="${x.fee}">
+    <div class="seg" style="margin-top:8px">${[["upi","UPI"],["cash","Cash"],["card","Card"]].map(([k,l])=>`<button data-m="${k}" class="${k===pay?"on":""}">${l}</button>`).join("")}</div>
+    <div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Collect</button></div>`);
+  m.querySelector("#pe").onchange=e=>m.querySelector("#a").value=x.fee*Number(e.target.value);
+  m.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>{pay=b.dataset.m;m.querySelectorAll("[data-m]").forEach(y=>y.classList.toggle("on",y===b));});
+  m.querySelector("#x").onclick=()=>m.remove();
+  m.querySelector("#o").onclick=async()=>{try{const r=await api(`/api/app/members/${x.id}/collect`,{periods:Number(m.querySelector("#pe").value),amount:m.querySelector("#a").value,pay_mode:pay});m.remove();await refreshBoot();r.bill.member_name=x.name;paidModal(r.bill);toast("Next due "+r.next_due);after();}catch(e){m.querySelector("#e2").textContent=e.message;}};
+}
+async function openMember(x,after){
+  const r=await api("/api/app/members/"+x.id);
+  const m=modal(`<h3 style="margin:0">${esc(x.name)}</h3><div class="small muted">${esc(x.phone||"")} · joined ${esc(x.joined)}${x.note?" · "+esc(x.note):""}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0"><button class="btn sm" id="ed">Edit</button>${has("appointments")?'<button class="btn sm" id="bk">Book appointment</button>':""}${isOwner()?'<button class="btn sm dgr" id="dl">Remove</button>':""}</div>
+    ${has("fees")?`<h3>Fee payments</h3><table class="t">${r.payments.map(p=>`<tr><td>Bill #${p.number}<div class="small muted">${esc(p.day)}</div></td><td>${p.status==="cancelled"?'<span class="pill r">Cancelled</span>':esc(p.pay_mode.toUpperCase())}</td><td style="text-align:right"><b>${inr(p.total)}</b></td></tr>`).join("")||'<tr><td class="small muted">No payments yet.</td></tr>'}</table>`:""}
+    <div style="text-align:right;margin-top:8px"><button class="btn" id="x">Close</button></div>`);
+  m.querySelector("#x").onclick=()=>m.remove();
+  m.querySelector("#ed").onclick=()=>{m.remove();memberForm(x,after);};
+  if(m.querySelector("#bk"))m.querySelector("#bk").onclick=()=>{m.remove();S.view="appts";shell();apptForm({name:x.name,phone:x.phone,member_id:x.id},()=>viewAppts());};
+  if(m.querySelector("#dl"))m.querySelector("#dl").onclick=()=>{m.remove();confirmModal("Remove "+esc(x.name)+"?","Their old bills stay in history.","Remove",false,async()=>{await api(`/api/app/members/${x.id}/delete`,{});after();});};
+}
+
+/* ---------- appointments */
+async function viewAppts(day){
+  let r;try{r=await api("/api/app/appointments"+(day?"?day="+day:""));}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  S.apDay=r.day;
+  const sh=(d,n)=>{const t=new Date(d+"T12:00:00Z");t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+  const wk=Object.fromEntries(r.week.map(w=>[w.day,w.n]));
+  const days=[...Array(7)].map((_,i)=>sh(r.day,i));
+  const st={booked:"",done:'<span class="pill g">Done</span>',cancelled:'<span class="pill r">Cancelled</span>',no_show:'<span class="pill r">No-show</span>'};
+  const now=new Date(Date.now()+330*60000).toISOString().slice(11,16);
+  $("v").innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px"><button class="btn sm" id="pv">‹</button><input type="date" id="dt" value="${r.day}" style="width:auto;margin:0"><button class="btn sm" id="nx">›</button>${r.day!==r.today?'<button class="btn sm" id="td">Today</button>':""}<div style="flex:1"></div><button class="btn pri" id="nb">Book</button></div>
+    <div class="seg" style="margin-bottom:12px">${days.map(d=>`<button data-d="${d}" class="${d===r.day?"on":""}">${new Date(d+"T12:00:00Z").toLocaleDateString("en-IN",{weekday:"short",day:"numeric"})}${wk[d]?` <span class="small muted">(${wk[d]})</span>`:""}</button>`).join("")}</div>
+    <div class="card">${r.appointments.length?`<table class="t">${r.appointments.map(a=>`<tr style="${["cancelled","no_show"].includes(a.status)?"opacity:.55":""}"><td style="width:80px"><b>${esc(a.time)}</b><div class="small muted">${a.minutes} min</div></td>
+      <td><b>${esc(a.name)}</b>${a.phone?` · <a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>`:""}<div class="small muted">${[a.service,a.staff].filter(Boolean).map(esc).join(" · ")}${a.note?" · "+esc(a.note):""}</div></td><td>${st[a.status]}${a.status==="booked"&&r.day===r.today&&a.time<now?' <span class="pill" style="background:var(--amber-bg);color:var(--amber)">Late</span>':""}</td>
+      <td style="text-align:right;white-space:nowrap">${a.status==="booked"?`<button class="btn sm pri" data-bill="${a.id}">Done & bill</button> <button class="btn sm" data-dn="${a.id}">Done</button> <button class="btn sm" data-ed="${a.id}">Edit</button> <button class="btn sm" data-ns="${a.id}">No-show</button> <button class="btn sm dgr" data-cx="${a.id}">Cancel</button>${a.phone?` <a class="btn sm" target="_blank" rel="noopener" href="${wa(a.phone,`Hello ${a.name}, reminder of your ${a.service||"appointment"} at ${S.db.profile.shop_name} on ${a.day} at ${a.time}. See you!`)}">Remind</a>`:""}`:`<button class="btn sm" data-re="${a.id}">Undo</button>`}</td></tr>`).join("")}</table>`:'<p class="small muted">No appointments on this day.</p>'}</div>`;
+  $("pv").onclick=()=>viewAppts(sh(r.day,-1));$("nx").onclick=()=>viewAppts(sh(r.day,1));$("dt").onchange=e=>viewAppts(e.target.value);if($("td"))$("td").onclick=()=>viewAppts();
+  document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>viewAppts(b.dataset.d));
+  const again=()=>viewAppts(r.day),find=id=>r.appointments.find(x=>x.id==id);
+  $("nb").onclick=()=>apptForm({day:r.day<r.today?r.today:r.day},again);
+  const setSt=(id,status)=>api(`/api/app/appointments/${id}/status`,{status}).then(again).catch(e=>toast(e.message,true));
+  document.querySelectorAll("[data-dn]").forEach(b=>b.onclick=()=>setSt(b.dataset.dn,"done"));
+  document.querySelectorAll("[data-ns]").forEach(b=>b.onclick=()=>setSt(b.dataset.ns,"no_show"));
+  document.querySelectorAll("[data-cx]").forEach(b=>b.onclick=()=>setSt(b.dataset.cx,"cancelled"));
+  document.querySelectorAll("[data-re]").forEach(b=>b.onclick=()=>setSt(b.dataset.re,"booked"));
+  document.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>apptForm(find(b.dataset.ed),again));
+  document.querySelectorAll("[data-bill]").forEach(b=>b.onclick=()=>{const a=find(b.dataset.bill);S.apptBill=a;S.cart=[];
+    const svc=S.db.items.find(i=>a.service&&i.name.toLowerCase()===a.service.toLowerCase());if(svc)S.cart.push({item_id:svc.id,name:svc.name,price:svc.price,qty:1});
+    S.view="bill";shell();});
+}
+function apptForm(a,after){
+  const staff=set("staff_names").split(",").map(x=>x.trim()).filter(Boolean);
+  const services=S.db.items.map(i=>i.name);
+  const m=modal(`<h3>${a.id?"Edit":"Book"} appointment</h3><div class="grid g2"><div><label>Date</label><input id="d" type="date" value="${esc(a.day||"")}"></div><div><label>Time</label><input id="t" type="time" value="${esc(a.time||"")}" step="300"></div></div>
+    <div class="grid g2"><div><label>Name</label><input id="n" value="${esc(a.name||"")}"></div><div><label>Phone</label><input id="p" inputmode="tel" value="${esc(a.phone||"")}"></div></div>
+    <div class="grid g2"><div><label>Service</label><input id="s" list="svc" value="${esc(a.service||"")}"><datalist id="svc">${services.map(x=>`<option>${esc(x)}</option>`).join("")}</datalist></div><div><label>Takes</label><select id="mi">${[15,30,45,60,90,120].map(k=>`<option value="${k}" ${(a.minutes||30)==k?"selected":""}>${k<60?k+" min":k/60+" hr"}</option>`).join("")}</select></div></div>
+    ${staff.length?`<label>With</label><select id="w"><option value="">Anyone</option>${staff.map(x=>`<option ${a.staff===x?"selected":""}>${esc(x)}</option>`).join("")}</select>`:""}
+    <label>Note</label><input id="o2" value="${esc(a.note||"")}"><div class="err" id="e2"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save</button></div>`);
+  const q=k=>m.querySelector(k);q("#x").onclick=()=>m.remove();
+  const save=async force=>{try{await api("/api/app/appointments",{id:a.id,day:q("#d").value,time:q("#t").value,name:q("#n").value,phone:q("#p").value,service:q("#s").value,minutes:q("#mi").value,staff:q("#w")?q("#w").value:"",note:q("#o2").value,member_id:a.member_id,force});m.remove();toast("Saved");after();}
+    catch(e){q("#e2").innerHTML=esc(e.message)+(e.data&&e.data.clash?' — <a href="#" id="fb">book anyway</a>':"");if(q("#fb"))q("#fb").onclick=ev=>{ev.preventDefault();save(true);};}};
+  q("#o").onclick=()=>save(false);
+}
+async function viewStaff(){
+  let r;try{r=await api("/api/app/staff");}catch(e){$("v").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  $("v").innerHTML=`<div class="grid g2"><div class="card"><h3>Add a cashier</h3><label>Name</label><input id="sn" placeholder="Arun"><label>Username</label><input id="su" placeholder="arun" autocapitalize="off"><label>Password</label><input id="sp" type="password" placeholder="At least 6 characters"><div class="err" id="e"></div><button class="btn pri" id="sa">Add cashier</button></div>
+    <div class="card"><h3>Logins</h3><table class="t">${r.staff.map(s=>`<tr><td>${esc(s.name)}<div class="small muted">${esc(s.username)}</div></td><td><span class="pill ${s.role==="owner"?"":"g"}">${esc(s.role)}</span></td></tr>`).join("")}</table><p class="small muted">Cashiers can bill and see today's bills. They can't change the menu, give discounts over 10%, or cancel bills without your password.</p></div></div>`;
+  ["sn","su","sp"].forEach(i=>$(i).oninput=()=>$("e").textContent="");
+  $("sa").onclick=async()=>{if($("su").value.trim().length<3){$("e").textContent="Username needs at least 3 letters";return;} if($("sp").value.length<6){$("e").textContent="Use at least 6 characters for the password";return;}
+    try{await api("/api/app/staff",{name:$("sn").value,username:$("su").value,password:$("sp").value});toast("Cashier added");viewStaff();}catch(e){$("e").textContent=e.message;}};
+}
+function viewShop(){
+  const p=S.db.profile,L=p.licence,cat=p.features;
+  const qrOn=has("qr_menu")&&has("tables");
+  $("v").innerHTML=`<div class="grid g2"><div class="card"><h3>Shop profile</h3>
+    <div class="lock" style="margin-bottom:12px"><span aria-hidden="true">🔒</span><div>Locked to your licence key ending <b>${esc(p.key_last4)}</b>. Only One Node can change these details.</div></div>
+    <div class="kv"><div>Shop</div><div><b>${esc(p.shop_name)}</b></div><div>Shop code</div><div>${esc(p.shop_code)}</div><div>Owner</div><div>${esc(p.owner_name)}</div><div>Business</div><div>${esc(p.business_name)}</div><div>Phone</div><div>${esc(p.phone)}</div><div>Address</div><div>${esc(p.address)}</div>
+    <div>Licence</div><div>${esc(L.start)} → ${esc(L.end)} <span class="pill ${L.state==="active"?"g":"r"}">${L.state==="active"?L.days_left+" days left":esc(L.state)}</span></div>
+    ${p.fee!=null?`<div>Licence fee</div><div><b>${inr(p.fee)}</b> for the full licence</div>`:""}</div>
+    <h3 style="margin-top:16px">Features in your licence</h3><div style="display:flex;gap:6px;flex-wrap:wrap">${cat.map(f=>`<span class="pill">${esc((p.feature_names||{})[f]||f)}</span>`).join("")}</div>
+    <p class="small muted" style="margin-top:10px">Need more features or a longer licence? Contact One Node: +91 95000 36871.</p></div>
+    ${isOwner()?`<div class="card"><h3>Your settings</h3><p class="small muted">These you can change any time.</p>
+    <label>UPI ID (for payments)</label><input id="upi" value="${esc(set("upi_id"))}" placeholder="shopname@okhdfcbank">
+    ${has("parcel")?`<label>Parcel charge per takeaway bill (₹)</label><input id="pc" type="number" min="0" value="${esc(set("parcel_charge")||"0")}">`:""}
+    <label>Line under shop name on bills</label><input id="bh" value="${esc(set("bill_header"))}" placeholder="Address · phone">
+    <label>Bill footer</label><input id="bf" value="${esc(set("bill_footer"))}" placeholder="Thank you! Visit again.">
+    <div class="grid g2"><div><label>Printer paper</label><select id="pw"><option value="58">58 mm (small)</option><option value="80" ${set("print_width")==="80"?"selected":""}>80 mm (wide)</option></select></div>
+    <div><label>Print bill after paying</label><select id="ap"><option value="no">Ask each time</option><option value="yes" ${set("auto_print")==="yes"?"selected":""}>Always</option></select></div>
+    ${has("order_link")?`<div><label>Home delivery on order link</label><select id="dv"><option value="no">Pickup only</option><option value="yes" ${set("delivery")==="yes"?"selected":""}>Pickup and delivery</option></select></div>`:""}
+    ${has("kitchen")?`<div><label>Print KOT slip</label><select id="kp"><option value="no">No, use kitchen screen</option><option value="yes" ${set("kot_print")==="yes"?"selected":""}>Yes, when sending</option></select></div>`:""}</div>
+    ${has("appointments")?`<label>Staff who take appointments (comma separated)</label><input id="sn" value="${esc(set("staff_names"))}" placeholder="Priya, Karthik">`:""}
+    <div class="err" id="e"></div><div style="display:flex;gap:8px"><button class="btn pri" id="sv">Save settings</button><button class="btn" id="tp">Test print</button></div></div>`:""}</div>
+    ${isOwner()&&qrOn?`<div class="card" style="margin-top:16px"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">Table QR codes</h3><div style="flex:1"></div><button class="btn sm" id="qp">Print all QR cards</button></div>
+      <p class="small muted">Customers scan these to see the menu and order. Orders come to <b>QR orders</b> for you to accept. If a card is lost, make a new code — the old one stops working.</p><div class="qrs" id="qrs"><div class="small muted">Loading…</div></div></div>`:""}`;
+  if($("sv"))$("sv").onclick=async()=>{const b={upi_id:$("upi").value,bill_footer:$("bf").value,bill_header:$("bh").value,print_width:$("pw").value,auto_print:$("ap").value};
+    if($("pc"))b.parcel_charge=String(Math.max(0,Number($("pc").value)||0)); if($("kp"))b.kot_print=$("kp").value; if($("dv"))b.delivery=$("dv").value; if($("sn"))b.staff_names=$("sn").value;
+    try{await api("/api/app/settings",b);await refreshBoot();toast("Settings saved");}catch(e){$("e").textContent=e.message;}};
+  if($("tp"))$("tp").onclick=()=>printBill({number:0,created_at:new Date(),order_type:"counter",pay_mode:"upi",status:"paid",subtotal:100,extra:0,discount:0,total:100,lines:[{name:"Test item",qty:2,price:50}]});
+  if(qrOn&&isOwner())drawQrCards();
+}
+const qrLink=t=>`${location.origin}/q/${S.db.profile.shop_code}/${t.qr_token}`;
+function qrSvg(text){const q=qrcode(0,"M");q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:2,scalable:true});}
+async function drawQrCards(){
+  try{await refreshTables();}catch{}
+  const T=S.tables||[],box=$("qrs");if(!box)return;
+  box.innerHTML=T.length?T.map(t=>`<div class="qrc">${qrSvg(qrLink(t))}<b>${esc(t.label)}</b><div class="small muted" style="word-break:break-all">${esc(qrLink(t).replace(/^https?:\/\//,""))}</div><button class="btn sm" data-nq="${t.id}" style="margin-top:6px">New code</button></div>`).join(""):'<div class="small muted">Add tables first (Tables → Manage tables).</div>';
+  box.querySelectorAll("[data-nq]").forEach(b=>b.onclick=()=>confirmModal("Make a new QR code?","The old printed card for this table will stop working.","Make new code",false,async()=>{await api(`/api/app/tables/${b.dataset.nq}/new-qr`,{});drawQrCards();}));
+  $("qp").onclick=()=>{
+    const w=window.open("","_blank");if(!w)return toast("Allow pop-ups to print the cards",true);
+    w.document.write(`<html><head><title>QR cards</title><style>@page{size:A4;margin:10mm}body{font-family:Poppins,Arial,sans-serif;margin:0}.g{display:grid;grid-template-columns:1fr 1fr;gap:8mm}
+      .c{border:2px solid #0F1B3D;border-radius:6mm;padding:7mm;text-align:center;break-inside:avoid}.c h1{margin:0;font-size:20pt;color:#0F1B3D}.c h2{margin:2mm 0;font-size:28pt;color:#1E4FD8}.c svg{width:55mm;height:55mm}.c p{margin:1mm 0;font-size:10pt;color:#555}</style></head><body><div class="g">
+      ${T.map(t=>`<div class="c"><h1>${esc(S.db.profile.shop_name)}</h1><h2>${esc(t.label)}</h2>${qrSvg(qrLink(t))}<p><b>Scan to see the menu and order</b></p><p>${esc(qrLink(t).replace(/^https?:\/\//,""))}</p></div>`).join("")}</div><script>setTimeout(()=>print(),300)<\/script></body></html>`);
+    w.document.close();
+  };
+}
+/* ---------- installable app: own icon, full screen, opens fast */
+if("serviceWorker" in navigator)addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
+let installEvt=null;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvt=e;S.canInstall=true;const b=$("inst");if(b)b.hidden=false;});
+addEventListener("appinstalled",()=>{LS.set("on_installed","1");S.canInstall=false;installEvt=null;const b=$("inst");if(b)b.hidden=true;toast("Installed. Open One Node from your home screen.");});
+async function installApp(){
+  if(installEvt){installEvt.prompt();const r=await installEvt.userChoice;if(r.outcome==="accepted"){S.canInstall=false;const b=$("inst");if(b)b.hidden=true;}installEvt=null;return;}
+  modal(`<h3>Install One Node</h3><p class="small">On iPhone/iPad: tap <b>Share</b> then <b>Add to Home Screen</b>.<br>On Android/Windows Chrome: open the ⋮ menu and tap <b>Install app</b>.</p><div style="text-align:right"><button class="btn" onclick="this.closest('.modal-bg').remove()">OK</button></div>`);
+}
+// Show when the internet drops, so nobody thinks a bill went through when it didn't.
+function netBanner(){let b=$("offb");if(navigator.onLine){if(b)b.remove();return;}
+  if(!b){b=document.createElement("div");b.id="offb";b.className="banner bad";b.style.cssText="position:fixed;left:12px;right:12px;bottom:12px;z-index:50;text-align:center";b.textContent="No internet. Bills can't be saved until it's back.";document.body.append(b);}}
+function onl(){const e=$("onl");if(e){e.className="onl"+(navigator.onLine?"":" off");e.textContent=navigator.onLine?"Online":"Offline";}}
+addEventListener("online",()=>{netBanner();onl();if(S.tok&&S.db)poll();});addEventListener("offline",()=>{netBanner();onl();});netBanner();
+{const v=new URLSearchParams(location.search).get("view");if(v)S.view=v;}
+/* ---------- start */
+S.tok?boot():S.shop?showLogin():showKey();
+</script>
+</body>
+</html>

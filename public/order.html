@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F1B3D">
+<title>Order</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/ui.css">
+<style>
+body{padding-bottom:110px;background:#F6F8FC}
+.top{background:var(--ink);color:#fff;padding:18px 16px 14px}
+.top h1{margin:0;font-size:20px} .top p{margin:4px 0 0;opacity:.8;font-size:14px}
+.wrap{max-width:620px;margin:0 auto;padding:12px 14px}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.cats a{white-space:nowrap;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink);text-decoration:none}
+.cat{font-weight:600;margin:16px 0 6px;scroll-margin-top:60px}
+.row{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.row.out{opacity:.5} .row .nm{flex:1} .row .nm span{display:block;color:var(--grey);font-size:13px}
+.q{display:flex;align-items:center;gap:6px} .q button{width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:17px;cursor:pointer}
+.add{border:1px solid var(--blue);color:var(--blue);background:#fff;border-radius:9px;padding:6px 14px;font:inherit;cursor:pointer}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+.bar .in{max-width:620px;margin:0 auto;display:flex;gap:10px;align-items:center}
+.tot{display:flex;justify-content:space-between;gap:10px;font-size:15px;padding:3px 0}
+.st{text-align:center;padding:30px 10px} .st .big{font-size:44px}
+#find{margin:0 0 4px}
+.seg{display:flex;gap:6px} .seg button{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:8px;font:inherit;font-size:14px;cursor:pointer} .seg button.on{border:2px solid var(--blue);color:var(--blue);padding:7px}
+</style>
+</head>
+<body>
+<div id="root"><div class="wrap"><p class="muted">Loading…</p></div></div>
+<script>
+/* A shop's own order page: the order link (shops) or the counter QR (takeaway).
+   Orders wait for the shop to accept. Nothing is paid on this page. */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const inr=n=>"₹"+Math.round(n||0).toLocaleString("en-IN");
+const [,,shop,tok]=location.pathname.split("/");
+const KEY="on_ord_"+shop;
+const S={menu:null,cart:{},orders:[],me:{}};
+try{S.orders=JSON.parse(localStorage.getItem(KEY)||"[]").filter(o=>Date.now()-o.at<2*86400000);S.me=JSON.parse(localStorage.getItem(KEY+"_me")||"{}");}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S.orders.slice(0,10)));localStorage.setItem(KEY+"_me",JSON.stringify(S.me));}catch{}};
+async function api(p,b){const r=await fetch(p,{method:b?"POST":"GET",headers:{"content-type":"application/json"},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Something went wrong");return d;}
+
+async function start(){
+  try{S.menu=await api(`/api/shop/${shop}/${tok}`);}catch(e){$("root").innerHTML=`<div class="wrap st"><div class="big">🙏</div><h2>${esc(e.message)}</h2></div>`;return;}
+  document.title=S.menu.shop_name+" — Order";
+  draw();
+  if(S.orders.some(o=>!["done","rejected"].includes(o.status)))watch();
+}
+function draw(){
+  const m=S.menu,cats={};m.items.forEach(i=>(cats[i.category]||=[]).push(i));
+  const names=Object.keys(cats);
+  $("root").innerHTML=`<div class="top"><h1>${esc(m.shop_name)}</h1><p>${m.ordering?(m.source==="link"?`Order now, ${m.delivery?"pick up or get it delivered":"pick up at the shop"}`:"Order here, we'll call your name"):"Not taking orders right now"}${m.phone?` · <a href="tel:${esc(m.phone)}" style="color:#fff">${esc(m.phone)}</a>`:""}</p></div>
+    ${names.length>1?`<div class="cats">${names.map((c,i)=>`<a href="#c${i}">${esc(c)}</a>`).join("")}</div>`:""}
+    <div class="wrap"><div id="ord"></div>${m.items.length>12?'<input id="find" placeholder="Search">':""}
+    ${names.map((c,i)=>`<div class="cat" id="c${i}">${esc(c)}</div>${cats[c].map(it=>`<div class="row ${it.sold_out?"out":""}" data-s="${esc(it.name.toLowerCase())}"><div class="nm">${esc(it.name)}<span>${inr(it.price)}${it.unit?" / "+esc(it.unit):""}${it.sold_out?" · Sold out":""}</span></div><div id="q${it.id}">${qty(it)}</div></div>`).join("")}`).join("")}
+    ${m.items.length?"":'<p class="muted">Nothing listed yet.</p>'}</div>
+    <div class="bar" id="bar" hidden><div class="in"><div style="flex:1"><b id="bc"></b><div class="small muted">Pay at the shop</div></div><button class="btn pri" id="go">Review order</button></div></div>`;
+  document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>bump(+b.dataset.p,1));
+  if($("find"))$("find").oninput=e=>{const q=e.target.value.toLowerCase();document.querySelectorAll("[data-s]").forEach(r=>r.style.display=r.dataset.s.includes(q)?"":"none");};
+  $("go").onclick=review;paintBar();drawOrders();
+}
+function qty(it){
+  if(!S.menu.ordering||it.sold_out)return "";
+  const n=S.cart[it.id]||0;
+  return n?`<div class="q"><button data-m="${it.id}" aria-label="One less">−</button><b>${n}</b><button data-p="${it.id}" aria-label="One more">+</button></div>`:`<button class="add" data-p="${it.id}">Add</button>`;
+}
+function bump(id,d){
+  S.cart[id]=Math.max(0,Math.min(50,(S.cart[id]||0)+d));if(!S.cart[id])delete S.cart[id];
+  const box=$("q"+id);box.innerHTML=qty(S.menu.items.find(x=>x.id===id));
+  box.querySelectorAll("button").forEach(b=>b.onclick=()=>bump(id,b.dataset.p?1:-1));
+  paintBar();
+}
+const lines=()=>Object.entries(S.cart).map(([id,q])=>{const it=S.menu.items.find(x=>x.id==id);return{item_id:it.id,name:it.name,price:it.price,qty:q};});
+function paintBar(){const L=lines(),n=L.reduce((a,l)=>a+l.qty,0);$("bar").hidden=!n;$("bc").textContent=n+" item"+(n>1?"s":"")+" · "+inr(L.reduce((a,l)=>a+l.qty*l.price,0));}
+function review(){
+  const L=lines(),t=L.reduce((a,l)=>a+l.qty*l.price,0),link=S.menu.source==="link",me=S.me;
+  const bg=document.createElement("div");bg.className="modal-bg";
+  bg.innerHTML=`<div class="modal"><h3>Your order</h3>${L.map(l=>`<div class="tot"><span>${l.qty}× ${esc(l.name)}</span><span>${inr(l.qty*l.price)}</span></div>`).join("")}
+    <div class="tot" style="font-weight:600;font-size:18px;margin-top:6px"><span>Total</span><span>${inr(t)}</span></div>
+    <label for="nm">Your name${link?"":" (so we can call you)"}</label><input id="nm" value="${esc(me.name||"")}" autocomplete="name">
+    ${link?`<label for="ph">Phone</label><input id="ph" inputmode="tel" value="${esc(me.phone||"")}" autocomplete="tel">`:""}
+    ${link&&S.menu.delivery?`<label>How</label><div class="seg"><button data-k="pickup" class="on">Pick up</button><button data-k="delivery">Deliver</button></div><div id="adw" hidden><label for="ad">Delivery address</label><input id="ad" value="${esc(me.address||"")}" autocomplete="street-address"></div>`:""}
+    <label for="nt">Note (optional)</label><input id="nt" maxlength="160">
+    <div class="err" id="e"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Add more</button><button class="btn pri" id="ok">Place order</button></div></div>`;
+  document.body.append(bg);
+  let kind="pickup";
+  bg.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{kind=b.dataset.k;bg.querySelectorAll("[data-k]").forEach(x=>x.classList.toggle("on",x===b));bg.querySelector("#adw").hidden=kind!=="delivery";});
+  bg.querySelector("#x").onclick=()=>bg.remove();
+  bg.querySelector("#ok").onclick=async e=>{e.target.disabled=true;
+    const v=k=>bg.querySelector(k)?bg.querySelector(k).value.trim():"";
+    S.me={name:v("#nm"),phone:v("#ph"),address:v("#ad")};
+    try{const r=await api(`/api/shop/${shop}/${tok}/order`,{lines:L.map(l=>({item_id:l.item_id,qty:l.qty})),name:S.me.name,phone:S.me.phone,kind,address:S.me.address,note:v("#nt")});
+      S.orders.unshift({token:r.token,total:r.total,at:Date.now(),lines:L.map(l=>l.qty+"× "+l.name),status:"pending",name:S.me.name});save();S.cart={};bg.remove();draw();scrollTo(0,0);watch();
+    }catch(x){bg.querySelector("#e").textContent=x.message;e.target.disabled=false;}};
+}
+const MSG={pending:["⏳","Sent — waiting for the shop to accept"],accepted:["👍","Accepted — the shop is getting it ready"],ready:["✅","Ready! Please collect it"],done:["🧾","Done. Thank you!"],rejected:["❌","The shop couldn't take this order. Please call them."]};
+function drawOrders(){
+  const box=$("ord");if(!box)return;
+  box.innerHTML=S.orders.slice(0,4).map(o=>`<div class="card" style="margin-bottom:10px;border-color:${o.status==="ready"?"#2E9E5B":o.status==="rejected"?"#C0392B":"var(--line)"}">
+    <b>${MSG[o.status][0]} ${MSG[o.status][1]}${o.status==="ready"&&o.name?`, ${esc(o.name)}`:""}</b><div class="small muted" style="margin-top:4px">${o.lines.map(esc).join(", ")} · ${inr(o.total)}</div></div>`).join("");
+}
+let wt=null;
+async function watch(){
+  clearTimeout(wt);
+  for(const o of S.orders.filter(o=>!["done","rejected"].includes(o.status))){try{o.status=(await api("/api/shop/status/"+o.token)).order.status;}catch{}}
+  save();drawOrders();
+  if(S.orders.some(o=>!["done","rejected"].includes(o.status)))wt=setTimeout(watch,document.hidden?30000:5000);
+}
+start();
+</script>
+</body>
+</html>

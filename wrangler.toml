@@ -1,0 +1,21 @@
+name = "onenode"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+# Keep variables added in the Cloudflare dashboard when the code is redeployed.
+keep_vars = true
+
+# Pages, admin and the POS app are plain files in /public.
+# Anything under /api/ goes to the Worker first.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "none"
+run_worker_first = ["/api/*"]
+
+# One database for every shop. Every row carries tenant_id.
+# Live database on the One Node Cloudflare account.
+[[d1_databases]]
+binding = "DB"
+database_name = "onenode"
+database_id = "ee051521-3b27-43c4-8b34-d7e720a93d36"
+migrations_dir = "migrations"

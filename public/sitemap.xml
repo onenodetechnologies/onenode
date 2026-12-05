@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- TODO(domain): https://onenode.onenode-technologies-admin.workers.dev is the current workers.dev host. Change it to the final domain and re-run tools/build_site_pages.py. -->
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/cafe</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/salon</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/gym</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/bakery</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/retail</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/print-shop</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/tuition</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/for/clinic</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/privacy</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/terms</loc><lastmod>2026-12-05</lastmod></url>
+  <url><loc>https://onenode.onenode-technologies-admin.workers.dev/refund</loc><lastmod>2026-12-05</lastmod></url>
+</urlset>

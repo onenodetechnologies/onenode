@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F1B3D">
+<title>Menu</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/ui.css">
+<style>
+body{padding-bottom:110px;background:#F6F8FC}
+.top{background:var(--ink);color:#fff;padding:18px 16px 14px}
+.top h1{margin:0;font-size:20px} .top p{margin:4px 0 0;opacity:.8;font-size:14px}
+.wrap{max-width:620px;margin:0 auto;padding:12px 14px}
+.cats{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.cats a{white-space:nowrap;border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:13px;color:var(--ink);text-decoration:none}
+.cat{font-weight:600;margin:16px 0 6px;scroll-margin-top:60px}
+.row{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:8px}
+.row .nm{flex:1} .row .nm span{display:block;color:var(--grey);font-size:13px}
+.q{display:flex;align-items:center;gap:6px} .q button{width:32px;height:32px;border-radius:9px;border:1px solid var(--line);background:#fff;font-size:17px;cursor:pointer}
+.add{border:1px solid var(--blue);color:var(--blue);background:#fff;border-radius:9px;padding:6px 14px;font:inherit;cursor:pointer}
+.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 14px calc(12px + env(safe-area-inset-bottom))}
+.bar .in{max-width:620px;margin:0 auto;display:flex;gap:10px;align-items:center}
+.tot{display:flex;justify-content:space-between;gap:10px;font-size:15px;padding:3px 0}
+.st{text-align:center;padding:30px 10px} .st .big{font-size:44px}
+</style>
+</head>
+<body>
+<div id="root"><div class="wrap"><p class="muted">Loading menu…</p></div></div>
+<script>
+/* Table QR menu. The link holds the shop code and a random table code, so nobody can
+   order for a table they aren't sitting at. Orders wait for the staff to accept them. */
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const inr=n=>"₹"+Math.round(n||0).toLocaleString("en-IN");
+const [,,shop,tok]=location.pathname.split("/");
+const KEY="on_qr_"+shop+"_"+tok;
+const S={menu:null,cart:{},orders:[]};
+try{S.orders=JSON.parse(sessionStorage.getItem(KEY)||"[]");}catch{}
+const save=()=>{try{sessionStorage.setItem(KEY,JSON.stringify(S.orders));}catch{}};
+async function api(p,b){const r=await fetch(p,{method:b?"POST":"GET",headers:{"content-type":"application/json"},body:b?JSON.stringify(b):undefined});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Something went wrong");return d;}
+
+async function start(){
+  try{S.menu=await api(`/api/qr/${shop}/${tok}`);}catch(e){$("root").innerHTML=`<div class="wrap st"><div class="big">🙏</div><h2>${esc(e.message)}</h2></div>`;return;}
+  document.title=S.menu.shop_name+" — Menu";
+  draw();
+  if(S.orders.length)watch();
+}
+function draw(){
+  const m=S.menu,cats={};m.items.forEach(i=>(cats[i.category]||=[]).push(i));
+  const names=Object.keys(cats);
+  $("root").innerHTML=`<div class="top"><h1>${esc(m.shop_name)}</h1><p>${esc(m.table)} · ${m.ordering?"order from your phone":"menu only right now"}</p></div>
+    ${names.length>1?`<div class="cats">${names.map((c,i)=>`<a href="#c${i}">${esc(c)}</a>`).join("")}</div>`:""}
+    <div class="wrap"><div id="ord"></div>
+    ${names.map((c,i)=>`<div class="cat" id="c${i}">${esc(c)}</div>${cats[c].map(it=>`<div class="row"><div class="nm">${esc(it.name)}<span>${inr(it.price)}</span></div><div id="q${it.id}">${qty(it)}</div></div>`).join("")}`).join("")}
+    ${m.items.length?"":'<p class="muted">The menu is being updated. Please ask the staff.</p>'}</div>
+    <div class="bar" id="bar" hidden><div class="in"><div style="flex:1"><b id="bc"></b><div class="small muted" id="bt"></div></div><button class="btn pri" id="go">Review order</button></div></div>`;
+  wire();paintBar();drawOrders();
+}
+function qty(it){
+  if(!S.menu.ordering)return "";
+  const n=S.cart[it.id]||0;
+  return n?`<div class="q"><button data-m="${it.id}" aria-label="One less ${esc(it.name)}">−</button><b>${n}</b><button data-p="${it.id}" aria-label="One more ${esc(it.name)}">+</button></div>`:`<button class="add" data-p="${it.id}">Add</button>`;
+}
+function wire(){
+  document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>bump(+b.dataset.p,1));
+  document.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>bump(+b.dataset.m,-1));
+  if($("go"))$("go").onclick=review;
+}
+function bump(id,d){
+  S.cart[id]=Math.max(0,Math.min(20,(S.cart[id]||0)+d));if(!S.cart[id])delete S.cart[id];
+  const it=S.menu.items.find(x=>x.id===id);$("q"+id).innerHTML=qty(it);
+  $("q"+id).querySelectorAll("button").forEach(b=>b.onclick=()=>bump(id,b.dataset.p?1:-1));
+  paintBar();
+}
+const lines=()=>Object.entries(S.cart).map(([id,q])=>{const it=S.menu.items.find(x=>x.id==id);return{item_id:it.id,name:it.name,price:it.price,qty:q};});
+function paintBar(){
+  const L=lines(),n=L.reduce((a,l)=>a+l.qty,0),t=L.reduce((a,l)=>a+l.qty*l.price,0);
+  $("bar").hidden=!n;$("bc").textContent=n+" item"+(n>1?"s":"")+" · "+inr(t);$("bt").textContent="You pay at the counter or table after eating";
+}
+function review(){
+  const L=lines(),t=L.reduce((a,l)=>a+l.qty*l.price,0);
+  const bg=document.createElement("div");bg.className="modal-bg";
+  bg.innerHTML=`<div class="modal"><h3>Your order · ${esc(S.menu.table)}</h3>${L.map(l=>`<div class="tot"><span>${l.qty}× ${esc(l.name)}</span><span>${inr(l.qty*l.price)}</span></div>`).join("")}
+    <div class="tot" style="font-weight:600;font-size:18px;margin-top:6px"><span>Total</span><span>${inr(t)}</span></div>
+    <label for="nt">Anything for the kitchen? (optional)</label><input id="nt" maxlength="120" placeholder="Less sugar, no onion…">
+    <div class="err" id="e"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Add more</button><button class="btn pri" id="ok">Place order</button></div></div>`;
+  document.body.append(bg);
+  bg.querySelector("#x").onclick=()=>bg.remove();
+  bg.querySelector("#ok").onclick=async e=>{e.target.disabled=true;
+    try{const r=await api(`/api/qr/${shop}/${tok}/order`,{lines:L.map(l=>({item_id:l.item_id,qty:l.qty})),note:bg.querySelector("#nt").value});
+      S.orders.unshift({token:r.token,total:r.total,at:Date.now(),lines:L.map(l=>l.qty+"× "+l.name),status:"pending"});save();S.cart={};bg.remove();draw();scrollTo(0,0);watch();
+    }catch(x){bg.querySelector("#e").textContent=x.message;e.target.disabled=false;}};
+}
+function drawOrders(){
+  const box=$("ord");if(!box)return;
+  box.innerHTML=S.orders.slice(0,5).map(o=>`<div class="card" style="margin-bottom:10px;border-color:${o.status==="accepted"?"#2E9E5B":o.status==="rejected"?"#C0392B":"#F2C46B"}">
+    <b>${o.status==="pending"?"⏳ Waiting for the staff to accept":o.status==="accepted"?"✅ Order accepted — it's being prepared":"❌ The staff couldn't take this order. Please ask them."}</b>
+    <div class="small muted" style="margin-top:4px">${o.lines.map(esc).join(", ")} · ${inr(o.total)}</div></div>`).join("");
+}
+let wt=null;
+async function watch(){
+  clearTimeout(wt);
+  const pend=S.orders.filter(o=>o.status==="pending");
+  for(const o of pend){try{const r=await api("/api/qr/status/"+o.token);o.status=r.order.status;}catch{}}
+  save();drawOrders();
+  // Check every 5 s while an order is waiting (and the page is open), then stop.
+  if(S.orders.some(o=>o.status==="pending"))wt=setTimeout(watch,document.hidden?30000:5000);
+}
+start();
+</script>
+</body>
+</html>

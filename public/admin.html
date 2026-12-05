@@ -1,0 +1,445 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>One Node admin</title>
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/ui.css">
+<style>
+:root{--navy:#0B1430;--head:"Bricolage Grotesque","Inter",sans-serif}
+body{font-family:"Inter",system-ui,sans-serif;background:#F4F7FD}
+h1,h2{font-family:var(--head);letter-spacing:-.02em}
+.top{background:var(--navy);border:0}
+.top .wrap{max-width:1280px}
+.top b{color:#fff}
+.who{color:#C8D3F2;font-size:13px;text-align:right;line-height:1.3}
+.role{display:inline-block;border-radius:999px;font-size:11px;font-weight:700;padding:2px 9px;letter-spacing:.04em;text-transform:uppercase}
+.role.super{background:#E8A55C;color:#1E1611}.role.admin{background:#3D6BF0;color:#fff}
+.wrap{max-width:1280px}
+.tabs{display:flex;gap:6px;margin:18px 0;flex-wrap:wrap}
+.tabs button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:8px 15px;font:600 14px "Inter";cursor:pointer;color:var(--ink)}
+.tabs button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tabs .n{background:#E5484D;color:#fff;border-radius:999px;font-size:11px;padding:0 6px;margin-left:5px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.kpi span{font-size:12px;color:var(--grey);font-weight:600;text-transform:uppercase;letter-spacing:.05em}
+.kpi b{display:block;font:800 26px var(--head);margin-top:2px}
+.kpi small{color:var(--grey)}
+.kpi.hl{background:var(--navy);color:#fff;border-color:var(--navy)} .kpi.hl span,.kpi.hl small{color:#C8D3F2}
+.card{border-radius:16px}
+.card h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--grey)}
+.att{display:flex;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid #EDF1F8;font-size:14px}
+.att i{font-style:normal;font-size:18px}
+.bars{display:flex;align-items:flex-end;gap:5px;height:150px}
+.bars .b{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;min-width:0}
+.bars .b i{display:block;width:100%;max-width:34px;background:var(--blue);border-radius:6px 6px 2px 2px;min-height:2px}
+.bars .b small{font-size:10px;color:var(--grey);white-space:nowrap}
+.fl{display:flex;flex-wrap:wrap;gap:6px}
+.chk{display:flex;gap:8px;align-items:center;font-size:14px;margin:4px 0;color:var(--ink)}
+.chk input{width:auto}
+.filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.filters button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:600 13px "Inter";cursor:pointer}
+.filters button.on{background:var(--blue);border-color:var(--blue);color:#fff}
+tr.click{cursor:pointer} tr.click:hover td{background:#F7FAFF}
+.lockn{font-size:12px;color:var(--grey);display:inline-flex;gap:4px;align-items:center}
+.kv{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:14px}
+.kv div:nth-child(odd){color:var(--grey)}
+.keyrow{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.keyrow code{font:600 18px ui-monospace,Menlo,Consolas,monospace;background:var(--light);border:1px dashed var(--blue);border-radius:10px;padding:8px 12px;letter-spacing:1px}
+.back{margin:16px 0 4px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.btn[disabled]{opacity:.45}
+.pill.b{background:#E7EEFF;color:#3D6BF0}
+.due.r{color:#E5484D;font-weight:700}.due.a{color:#B7791F;font-weight:700}
+.arch{background:#FFF4E5;border:1px solid #F3C98B;border-radius:14px;padding:12px 16px;margin:0 0 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.danger{border-color:#F5C2C3}
+.wide{grid-column:1/-1}
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap"><img src="/icon-192.png" alt="" style="height:34px;border-radius:9px;background:#fff;padding:2px"><b style="font:800 18px var(--head)">One Node admin</b><div class="sp"></div><div class="who hide" id="who"></div><button class="btn sm hide" id="out" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.3)">Sign out</button></div></div>
+<div class="wrap" style="padding-bottom:50px">
+  <div id="login" class="card" style="max-width:400px;margin:50px auto">
+    <h2>Sign in</h2>
+    <p class="small muted">For the One Node team only.</p>
+    <label for="un">Username</label><input id="un" autocomplete="username" autocapitalize="off" placeholder="Leave empty to use the master password">
+    <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+    <div class="err" id="lerr"></div>
+    <button class="btn pri" id="go" style="width:100%">Sign in</button>
+  </div>
+  <div id="main" class="hide">
+    <div class="tabs" id="tabs"></div>
+    <div id="view"></div>
+  </div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const inr=n=>"₹"+Math.round(n||0).toLocaleString("en-IN");
+const dt=d=>d?new Date(d).toLocaleString("en-IN",{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"}):"—";
+const dd=d=>d?new Date(d).toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}):"—";
+let TOK=sessionStorage.getItem("on_admin"),ME={},CAT={},REQ=[],SHOPS=[],PR={},TAB="overview",FILTER="all",Q="",VAULT=false;
+const SUPER=()=>ME.role==="super";
+function toast(m,bad){const t=document.createElement("div");t.className="toast"+(bad?" bad":"");t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3400);}
+async function api(p,b){
+  const r=await fetch(p,{method:b?"POST":"GET",headers:{"content-type":"application/json",authorization:"Bearer "+TOK},body:b?JSON.stringify(b):undefined});
+  const d=await r.json().catch(()=>({}));
+  if(r.status===401&&!p.endsWith("/login")){sessionStorage.removeItem("on_admin");location.reload();}
+  if(!r.ok)throw new Error(d.error||"Something went wrong");
+  return d;
+}
+function modal(html){const bg=document.createElement("div");bg.className="modal-bg";bg.innerHTML=`<div class="modal">${html}</div>`;bg.onclick=e=>{if(e.target===bg)bg.remove()};document.body.append(bg);return bg;}
+const lock=`<span class="lockn" title="Only the super admin can do this">🔒 Super admin only</span>`;
+const statePill=L=>L.state==="archived"?'<span class="pill">Archived</span>':L.state==="active"?`<span class="pill g">Active</span>`:L.state==="paused"?'<span class="pill a">Paused</span>':L.state==="expired"?'<span class="pill r">Expired</span>':'<span class="pill">Not started</span>';
+const fname=(t,id)=>((CAT[t]||{features:[]}).features.find(f=>f[0]===id)||[id,id])[1];
+
+["un","pw"].forEach(i=>{$(i).oninput=()=>$("lerr").textContent="";$(i).onkeydown=e=>{if(e.key==="Enter")$("go").click()};});
+$("go").onclick=async()=>{
+  if(!$("pw").value){$("lerr").textContent="Enter your password";return;}
+  try{const r=await fetch("/api/admin/login",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({username:$("un").value,password:$("pw").value})});
+    const d=await r.json();if(!r.ok)throw new Error(d.error||"Couldn't sign in");TOK=d.token;sessionStorage.setItem("on_admin",TOK);start();}catch(e){$("lerr").textContent=e.message;}
+};
+$("out").onclick=()=>{sessionStorage.removeItem("on_admin");location.reload();};
+
+async function start(){
+  const m=await api("/api/admin/me");ME=m.me;VAULT=m.vault;
+  $("login").classList.add("hide");$("main").classList.remove("hide");$("out").classList.remove("hide");
+  $("who").classList.remove("hide");$("who").innerHTML=`${esc(ME.name)}<br><span class="role ${ME.role}">${ME.role==="super"?"Super admin":"Admin"}</span>`;
+  await refresh();
+}
+async function refresh(){
+  const [r,s]=await Promise.all([api("/api/admin/requests"),api("/api/admin/tenants")]);
+  REQ=r.requests;CAT=r.catalog;PR=r.prices||{};SHOPS=s.tenants;
+  drawTabs();render();
+}
+function drawTabs(){
+  const n=REQ.filter(x=>x.status==="new").length;
+  const T=[["overview","Overview"],["req","Requests"],["shops","Shops"],["prices","Pricing"],...(SUPER()?[["team","Team"],["log","Activity log"]]:[])];
+  $("tabs").innerHTML=T.map(([k,l])=>`<button data-t="${k}" class="${TAB===k?"on":""}">${l}${k==="req"&&n?`<span class="n">${n}</span>`:""}</button>`).join("");
+  document.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{TAB=b.dataset.t;drawTabs();render();});
+}
+function render(){({overview:viewOverview,req:viewRequests,shops:viewShops,prices:viewPrices,team:viewTeam,log:viewLog}[TAB]||viewOverview)();}
+
+/* ---------- overview */
+async function viewOverview(){
+  $("view").innerHTML=`<p class="muted">Loading…</p>`;
+  const o=await api("/api/admin/overview");
+  const mk=Object.entries(o.fees.months),mx=Math.max(1,...mk.map(([,v])=>v.fees));
+  const ic={requests:"📥",expiring:"⏳",expired:"⛔",not_started:"🔑",quiet:"😴"};
+  $("view").innerHTML=`<div class="kpis">
+      <div class="kpi hl"><span>Licence revenue (all time)</span><b>${inr(o.fees.total)}</b><small>from ${o.shops.total} shop(s)</small></div>
+      <div class="kpi"><span>Shops active</span><b>${o.shops.active} / ${o.shops.total}</b><small>${o.shops.paused} paused · ${o.shops.expired} expired</small></div>
+      <div class="kpi"><span>New requests</span><b>${o.requests.new}</b><small>${o.requests.approved} approved · ${o.requests.rejected} rejected</small></div>
+      <div class="kpi"><span>Ending in 30 days</span><b>${o.shops.expiring}</b><small>renewals to call</small></div>
+      <div class="kpi"><span>All shops today</span><b>${inr(o.today_all.sales)}</b><small>${o.today_all.bills} bills</small></div>
+      <div class="kpi"><span>All shops, 7 days</span><b>${inr(o.week_all.sales)}</b><small>${o.week_all.bills} bills</small></div></div>
+    <div class="grid g3">
+      <div class="card"><h3>Needs attention</h3>${o.attention.length?o.attention.map(a=>`<div class="att"><i>${ic[a.kind]||"•"}</i><div style="flex:1">${a.name?`<b>${esc(a.name)}</b> · `:""}${esc(a.text)}</div>${a.shop?`<button class="btn sm" data-open="${esc(a.shop)}">Open</button>`:`<button class="btn sm" data-tab="req">Open</button>`}</div>`).join(""):'<p class="small muted">All good. Nothing needs you right now.</p>'}</div>
+      <div class="card"><h3>Licence revenue by month</h3><div class="bars">${mk.map(([k,v])=>`<div class="b" title="${k}: ${inr(v.fees)} · ${v.shops} shop(s)"><i style="height:${Math.round(v.fees/mx*120)}px"></i><small>${new Date(k+"-01T00:00:00Z").toLocaleDateString("en-IN",{month:"short"})}</small></div>`).join("")}</div></div>
+      <div class="card"><h3>Shops by business type</h3>${Object.values(o.fees.by_type).length?`<table class="t">${Object.values(o.fees.by_type).map(t=>`<tr><td>${esc(t.name)}</td><td>${t.shops} shop(s)</td><td style="text-align:right"><b>${inr(t.fees)}</b></td></tr>`).join("")}</table>`:'<p class="small muted">No shops yet.</p>'}
+        <h3 style="margin-top:16px">Busiest shops (7 days)</h3>${o.top.filter(t=>t.bills_7d).length?`<table class="t">${o.top.filter(t=>t.bills_7d).map(t=>`<tr class="click" data-open="${esc(t.shop)}"><td>${esc(t.name)}</td><td>${t.bills_7d} bills</td><td style="text-align:right"><b>${inr(t.sales_7d)}</b></td></tr>`).join("")}</table>`:'<p class="small muted">No bills this week yet.</p>'}</div>
+    </div>`;
+  document.querySelectorAll("[data-open]").forEach(b=>b.onclick=()=>openShop(b.dataset.open));
+  document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>{TAB=b.dataset.tab;drawTabs();render();});
+}
+
+/* ---------- requests */
+function viewRequests(){
+  if(!REQ.length){$("view").innerHTML=`<div class="card muted">No requests yet. They appear here when someone sends a plan from the website.</div>`;return;}
+  $("view").innerHTML=`<div class="card" style="padding:6px 10px;overflow:auto"><table class="t"><tr><th>#</th><th>Shop</th><th>Type and features</th><th>Plan and quote</th><th>Status</th><th></th></tr>${REQ.map(r=>`<tr>
+    <td>${r.id}<div class="small muted">${dd(r.created_at)}</div></td>
+    <td><b>${esc(r.shop_name)}</b><div class="small muted">${esc(r.owner_name)} · <a href="tel:${esc(r.phone)}">${esc(r.phone)}</a></div><div class="small muted">${esc(r.address)}</div>${r.notes?`<div class="small">“${esc(r.notes)}”</div>`:""}</td>
+    <td>${esc((CAT[r.business_type]||{}).name||r.business_type)}<div class="fl" style="margin-top:4px">${r.features.map(f=>`<span class="pill">${esc(fname(r.business_type,f))}</span>`).join("")}</div></td>
+    <td>${r.plan_years} yr<div><b>${r.quote_total!=null?inr(r.quote_total):"—"}</b></div>${r.quote?`<div class="small muted">${inr(r.quote.per_year)}/yr${r.quote.discount?` · ${r.quote.discount_pct}% off`:""}</div>`:""}</td>
+    <td>${r.status==="new"?'<span class="pill a">New</span>':r.status==="approved"?`<span class="pill g">Approved</span><div class="small"><a href="#" data-open="${esc(r.tenant_id)}">${esc(r.tenant_id)}</a></div>`:'<span class="pill r">Rejected</span>'}</td>
+    <td style="white-space:nowrap">${r.status==="new"?`<button class="btn sm pri" data-ap="${r.id}">Approve</button> <button class="btn sm dgr" data-rj="${r.id}">Reject</button>`:""}${r.phone?` <a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/91${String(r.phone).replace(/\D/g,"").slice(-10)}">WhatsApp</a>`:""}</td></tr>`).join("")}</table></div>`;
+  document.querySelectorAll("[data-ap]").forEach(b=>b.onclick=()=>approve(REQ.find(r=>r.id==b.dataset.ap)));
+  document.querySelectorAll("[data-open]").forEach(a=>a.onclick=e=>{e.preventDefault();openShop(a.dataset.open);});
+  document.querySelectorAll("[data-rj]").forEach(b=>b.onclick=()=>{const m=modal(`<h3>Reject request #${b.dataset.rj}?</h3><label>Reason (for the log)</label><input id="rr" placeholder="Not interested, duplicate…"><div class="err" id="re"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="rx">Back</button><button class="btn dgr" id="ro">Reject</button></div>`);
+    m.querySelector("#rx").onclick=()=>m.remove();m.querySelector("#ro").onclick=async()=>{try{await api(`/api/admin/requests/${b.dataset.rj}/reject`,{reason:m.querySelector("#rr").value});m.remove();toast("Request rejected");refresh();}catch(e){m.querySelector("#re").textContent=e.message;}};});
+}
+function slug(s){return String(s).toLowerCase().replace(/[^a-z0-9]/g,"").slice(0,20);}
+function approve(r){
+  const today=new Date(Date.now()+330*60000).toISOString().slice(0,10),sup=SUPER();
+  const m=modal(`<h3>Approve request #${r.id}</h3><p class="small muted">${esc(r.shop_name)} · ${esc((CAT[r.business_type]||{}).name)}</p>
+    <label>Shop code (used to sign in, can't change later)</label><input id="a-code" value="${slug(r.shop_name)}">
+    <div class="grid g2"><div><label>Licence starts</label><input id="a-start" type="date" value="${today}"></div>
+    <div><label>Years</label><select id="a-years">${[1,2,3].map(y=>`<option ${y===r.plan_years?"selected":""}>${y}</option>`).join("")}</select></div></div>
+    <label>Features locked to this licence</label>${CAT[r.business_type].features.map(([id,l,core])=>`<label class="chk"><input type="checkbox" value="${id}" ${r.features.includes(id)||core?"checked":""} ${core?"disabled":""}> ${esc(l)}</label>`).join("")}
+    <div class="card" style="margin-top:10px;background:var(--light);border:0" id="a-q"></div>
+    <label>Final fee to charge (₹) ${sup?"":lock}</label><input id="a-fee" type="number" min="0" step="1" ${sup?"":"disabled"}>
+    <div class="small muted">${sup?"Starts at the calculated price. Change it only if you agreed a different amount.":"Admins approve at the calculated price. Ask the super admin for a special price."}</div>
+    <div class="err" id="a-err"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" id="a-x">Cancel</button><button class="btn pri" id="a-ok">Approve and create key</button></div>`);
+  m.querySelector("#a-x").onclick=()=>m.remove();
+  let touched=false;m.querySelector("#a-fee").oninput=()=>touched=true;
+  const requote=async()=>{const feats=[...m.querySelectorAll(".chk input:checked")].map(x=>x.value);
+    try{const {quote:q}=await api("/api/admin/quote",{business_type:r.business_type,features:feats,years:Number(m.querySelector("#a-years").value)});
+      m.querySelector("#a-q").innerHTML=`<div class="small">${q.lines.map(l=>`${esc(l.label)}: ${inr(l.per_year)}/yr`).join("<br>")}</div><div style="margin-top:6px">${inr(q.per_year)}/yr × ${q.years}${q.discount?` − ${q.discount_pct}% (${inr(q.discount)})`:""} = <b>${inr(q.total)}</b>${r.quote_total!=null&&r.quote_total!==q.total?` <span class="small muted">(customer was quoted ${inr(r.quote_total)})</span>`:""}</div>`;
+      if(!touched||!sup)m.querySelector("#a-fee").value=q.total;}catch(e){m.querySelector("#a-err").textContent=e.message;}};
+  m.querySelectorAll(".chk input,#a-years").forEach(x=>x.onchange=requote);requote();
+  m.querySelector("#a-ok").onclick=async()=>{const feats=[...m.querySelectorAll(".chk input:checked")].map(x=>x.value),fee=m.querySelector("#a-fee").value;
+    if(sup&&(fee===""||Number(fee)<0)){m.querySelector("#a-err").textContent="Enter the fee (0 or more)";return;}
+    try{const d=await api(`/api/admin/requests/${r.id}/approve`,{shop_code:m.querySelector("#a-code").value,licence_start:m.querySelector("#a-start").value,plan_years:Number(m.querySelector("#a-years").value),features:feats,...(sup?{fee:Number(fee)}:{})});
+      m.remove();showKey(r.shop_name,r.phone,d);refresh();}catch(e){m.querySelector("#a-err").textContent=e.message;}};
+}
+function showKey(shop,phone,d){
+  const msg=`Welcome to One Node!\n\nShop: ${shop}\nLicence key: ${d.licence_key}\nValid: ${d.licence_start} to ${d.licence_end}${d.fee!=null?`\nLicence fee: Rs. ${d.fee}`:""}\n\nOpen ${location.origin}/app and enter this key to start. Keep it safe.`;
+  const wa=phone?`https://wa.me/91${String(phone).replace(/\D/g,"").slice(-10)}?text=${encodeURIComponent(msg)}`:"";
+  const m=modal(`<h3>Licence key for ${esc(shop)}</h3><p class="small muted">${VAULT?"Saved securely. The super admin can look it up again from the shop page.":"Shown only once. Send it now. If it's lost, make a new key."}</p>
+    <div class="keybox">${esc(d.licence_key)}</div>
+    <p class="small muted" style="margin-top:10px">Shop code <b>${esc(d.shop_code||"")}</b> · valid ${d.licence_start||""} → ${d.licence_end||""}${d.fee!=null?` · fee <b>${inr(d.fee)}</b>`:""}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end"><button class="btn" id="cp">Copy key</button>${wa?`<a class="btn" href="${wa}" target="_blank" rel="noopener">Send on WhatsApp</a>`:""}<button class="btn pri" id="dn">Done</button></div>`);
+  m.querySelector("#cp").onclick=()=>navigator.clipboard.writeText(d.licence_key).then(()=>toast("Key copied"));
+  m.querySelector("#dn").onclick=()=>m.remove();
+}
+
+/* ---------- shops list (server-side filters, paging) */
+const ymd=d=>d?new Date(d+"T00:00:00").toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"}):"—";
+const todayIn=()=>new Date(Date.now()+330*60000).toISOString().slice(0,10);
+const STATUS={active:'<span class="pill g">Active</span>',suspended:'<span class="pill a">Suspended</span>',expired:'<span class="pill r">Expired</span>',trial:'<span class="pill b">Trial</span>',not_started:'<span class="pill">Not started</span>',archived:'<span class="pill">Archived</span>'};
+const renewCell=s=>{const n=s.renewal_in_days,c=s.archived_at?"":n<0?"r":n<=7?"a":"";return `<span class="due ${c}">${ymd(s.renewal_date)}</span><div class="small muted">${s.archived_at?"archived":n<0?`${-n} day(s) overdue`:n===0?"ends today":`in ${n} day(s)`}</div>`;};
+const CHIPS=[["all","All","all"],["expiring","Expiring this month","expiring_month"],["overdue","Overdue","overdue"],["trial","Trial","trial"],["archived","Archived","archived"]];
+let SPAGE=1,SECTOR="";
+function shopQuery(){const p=new URLSearchParams();
+  if(FILTER==="expiring")p.set("expiring_days","month");if(FILTER==="overdue")p.set("overdue","1");if(FILTER==="trial")p.set("status","trial");if(FILTER==="archived")p.set("status","archived");
+  if(SECTOR)p.set("sector",SECTOR);if(Q)p.set("q",Q);if(FILTER==="expiring"||FILTER==="overdue")p.set("sort","renewal");return p;}
+async function viewShops(){
+  if(!CHIPS.some(c=>c[0]===FILTER))FILTER="all";
+  const p=shopQuery();p.set("page",SPAGE);p.set("per_page",50);
+  let r;try{r=await api("/api/admin/shops?"+p);}catch(e){$("view").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const sup=SUPER(),list=r.shops;
+  $("view").innerHTML=`<div class="filters">${CHIPS.map(([k,l,c])=>`<button data-f="${k}" class="${FILTER===k?"on":""}">${l} (${r.counts[c]})</button>`).join("")}
+      <select id="sec" style="width:auto;padding:6px 10px"><option value="">All sectors</option>${Object.entries(CAT).map(([k,c])=>`<option value="${k}" ${SECTOR===k?"selected":""}>${esc(c.name)}</option>`).join("")}</select>
+      <input id="q" placeholder="Search shop, owner, phone" value="${esc(Q)}" style="max-width:240px;margin-left:auto">
+      <a class="btn sm" id="csv" href="#">⬇ CSV</a>${sup?'<button class="btn sm pri" id="add">+ Add shop</button>':""}</div>
+    ${list.length?`<div class="card" style="padding:6px 10px;overflow:auto"><table class="t"><tr><th>Shop</th><th>Sector</th><th>Plan</th><th>Licence</th><th>Status</th><th>Renewal date</th><th>Last payment</th><th>Total paid</th><th></th></tr>${list.map(s=>`<tr class="click" data-open="${esc(s.shop_code)}">
+      <td><b>${esc(s.shop_name)}</b><div class="small muted">${esc(s.shop_code)} · ${esc(s.owner_name)} · ${esc(s.phone)}</div></td>
+      <td class="small">${esc(s.business_name)}</td><td class="small">${esc(s.plan||"—")}</td>
+      <td><span class="small" style="font-family:ui-monospace,Menlo,monospace">••••${esc(s.key_last4)}</span></td>
+      <td>${STATUS[s.status_key]||esc(s.status_key)}</td><td>${renewCell(s)}</td>
+      <td>${s.last_payment?`${inr(s.last_payment.amount)}<div class="small muted">${ymd(s.last_payment.on)}</div>`:'<span class="small muted">None</span>'}</td>
+      <td>${inr(s.total_paid)}${s.balance>0?`<div class="small" style="color:#E5484D">${inr(s.balance)} due</div>`:""}</td>
+      <td style="white-space:nowrap"><button class="btn sm" data-go="${esc(s.shop_code)}">Open</button>${s.archived_at?"":` <button class="btn sm" data-pay="${esc(s.shop_code)}">₹ Payment</button>`}</td></tr>`).join("")}</table></div>
+      ${r.pages>1?`<div style="display:flex;gap:8px;align-items:center;justify-content:flex-end;margin-top:10px"><button class="btn sm" id="pv" ${r.page<=1?"disabled":""}>‹ Prev</button><span class="small muted">Page ${r.page} of ${r.pages} · ${r.total} shops</span><button class="btn sm" id="nx" ${r.page>=r.pages?"disabled":""}>Next ›</button></div>`:`<p class="small muted" style="text-align:right">${r.total} shop(s)</p>`}`
+      :`<div class="card muted">${r.counts.all||r.counts.archived?"No shops match.":"No shops yet. Approve a request or add a shop."}</div>`}`;
+  document.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{FILTER=b.dataset.f;SPAGE=1;viewShops();});
+  $("sec").onchange=e=>{SECTOR=e.target.value;SPAGE=1;viewShops();};
+  let t;$("q").oninput=e=>{clearTimeout(t);t=setTimeout(async()=>{Q=e.target.value;SPAGE=1;await viewShops();const i=$("q");i.focus();i.setSelectionRange(i.value.length,i.value.length);},300);};
+  document.querySelectorAll("tr[data-open]").forEach(row=>row.onclick=()=>openShop(row.dataset.open));
+  document.querySelectorAll("[data-go]").forEach(b=>b.onclick=e=>{e.stopPropagation();openShop(b.dataset.go);});
+  document.querySelectorAll("[data-pay]").forEach(b=>b.onclick=e=>{e.stopPropagation();payModal(list.find(s=>s.shop_code===b.dataset.pay),()=>viewShops());});
+  if($("pv"))$("pv").onclick=()=>{SPAGE--;viewShops();};if($("nx"))$("nx").onclick=()=>{SPAGE++;viewShops();};
+  if($("add"))$("add").onclick=addShop;
+  $("csv").onclick=async e=>{e.preventDefault();try{const q=shopQuery();q.set("format","csv");const res=await fetch("/api/admin/shops?"+q,{headers:{authorization:"Bearer "+TOK}});if(!res.ok)throw new Error("Couldn't download");
+    const a=document.createElement("a");a.href=URL.createObjectURL(await res.blob());a.download=`onenode-shops-${todayIn()}.csv`;a.click();}catch(x){toast(x.message,true)}};
+}
+
+/* Record a payment from a shop; can renew the licence at the same time. s needs shop_code, shop_name, renewal_date, balance. */
+function payModal(s,after){
+  const sup=SUPER();
+  const m=modal(`<h3>Record payment · ${esc(s.shop_name)}</h3><p class="small muted">Renewal date ${ymd(s.renewal_date)}${s.balance>0?` · <b style="color:#E5484D">${inr(s.balance)} due</b>`:""}</p>
+    <div class="grid g2"><div><label>Amount received (₹)</label><input id="p-amt" type="number" min="1" step="1" value="${s.balance>0?Math.round(s.balance):""}"></div>
+    <div><label>Paid by</label><select id="p-mode"><option value="upi">UPI / GPay</option><option value="cash">Cash</option><option value="bank">Bank transfer</option><option value="card">Card</option></select></div></div>
+    <div class="grid g2"><div><label>Date</label><input id="p-on" type="date" max="${todayIn()}" value="${todayIn()}"></div><div><label>UPI ref / UTR (optional)</label><input id="p-ref" maxlength="60"></div></div>
+    <label>Renew the licence with this payment?</label><select id="p-yr"><option value="0">No, it's against what they owe</option><option value="1">Yes, +1 year</option><option value="2">Yes, +2 years</option><option value="3">Yes, +3 years</option></select>
+    ${sup?'<label>Or set an exact new renewal date</label><input id="p-end" type="date">':""}
+    <label class="chk"><input type="checkbox" id="p-fee"> Add this amount to the fee charged (a new charge, e.g. renewal or add-on)</label>
+    <label>Note (optional)</label><input id="p-note" maxlength="300" placeholder="Renewal for 2027, part payment…">
+    <div class="err" id="p-err"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" id="p-x">Cancel</button><button class="btn pri" id="p-ok">Save payment</button></div>`);
+  const q=x=>m.querySelector(x);let touched=false;q("#p-fee").onchange=()=>touched=true;
+  const sync=()=>{if(!touched)q("#p-fee").checked=q("#p-yr").value!=="0"||!!(q("#p-end")&&q("#p-end").value);};
+  q("#p-yr").onchange=sync;if(q("#p-end"))q("#p-end").onchange=sync;
+  q("#p-x").onclick=()=>m.remove();
+  q("#p-ok").onclick=async()=>{const amt=Number(q("#p-amt").value);if(!(amt>0)){q("#p-err").textContent="Enter the amount received";return;}
+    const b={amount:amt,mode:q("#p-mode").value,paid_on:q("#p-on").value,reference:q("#p-ref").value,note:q("#p-note").value,add_to_fee:q("#p-fee").checked};
+    if(q("#p-end")&&q("#p-end").value)b.licence_end=q("#p-end").value;else if(q("#p-yr").value!=="0")b.extend_years=Number(q("#p-yr").value);
+    q("#p-ok").disabled=true;
+    try{const d=await api(`/api/admin/tenants/${s.shop_code}/payments`,b);m.remove();toast(`Payment saved${b.extend_years||b.licence_end?" · renews "+ymd(d.licence_end):""}`);after&&after();}
+    catch(e){q("#p-err").textContent=e.message;q("#p-ok").disabled=false;}};
+}
+
+/* Add a shop by hand (super admin). Creates the shop and its licence key, like approving a request. */
+function addShop(){
+  const types=Object.keys(CAT);
+  const m=modal(`<h3>Add a shop</h3><p class="small muted">For a shop signed up by phone or in person. A licence key is made right away.</p>
+    <div class="grid g2"><div><label>Shop name</label><input id="n-shop"></div><div><label>Owner name</label><input id="n-own"></div></div>
+    <div class="grid g2"><div><label>Phone</label><input id="n-ph" inputmode="tel"></div><div><label>Email (optional)</label><input id="n-em"></div></div>
+    <label>Address (optional)</label><input id="n-ad">
+    <div class="grid g2"><div><label>Sector</label><select id="n-type">${types.map(k=>`<option value="${k}">${esc(CAT[k].name)}</option>`).join("")}</select></div>
+    <div><label>Shop code (used to sign in, can't change later)</label><input id="n-code"></div></div>
+    <div class="grid g2"><div><label>Plan</label><select id="n-plan"><option value="1">1 year</option><option value="2">2 years</option><option value="3">3 years</option><option value="trial">Free trial</option></select></div>
+    <div><label>Licence starts</label><input id="n-start" type="date" value="${todayIn()}"></div></div>
+    <div id="n-trial" class="hide"><label>Trial days</label><input id="n-days" type="number" min="1" max="90" value="14"></div>
+    <label>Features</label><div id="n-feats"></div>
+    <div class="card" style="margin-top:10px;background:var(--light);border:0" id="n-q"></div>
+    <div id="n-feebox"><label>Fee to charge (₹)</label><input id="n-fee" type="number" min="0" step="1"></div>
+    <label>Notes (optional)</label><input id="n-notes" maxlength="1000">
+    <div class="err" id="n-err"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" id="n-x">Cancel</button><button class="btn pri" id="n-ok">Add shop and create key</button></div>`);
+  const q=x=>m.querySelector(x);let codeTouched=false,feeTouched=false;
+  q("#n-code").oninput=()=>codeTouched=true;q("#n-fee").oninput=()=>feeTouched=true;
+  q("#n-shop").oninput=()=>{if(!codeTouched)q("#n-code").value=slug(q("#n-shop").value);};
+  const feats=()=>[...m.querySelectorAll("#n-feats input:checked")].map(x=>x.value);
+  const requote=async()=>{const trial=q("#n-plan").value==="trial";q("#n-trial").classList.toggle("hide",!trial);q("#n-feebox").classList.toggle("hide",trial);
+    if(trial){q("#n-q").innerHTML='<span class="small">Free trial: no fee. Record a payment and renew when they buy.</span>';return;}
+    try{const {quote:x}=await api("/api/admin/quote",{business_type:q("#n-type").value,features:feats(),years:Number(q("#n-plan").value)});
+      q("#n-q").innerHTML=`<span class="small">${inr(x.per_year)}/yr × ${x.years}${x.discount?` − ${x.discount_pct}%`:""} = <b>${inr(x.total)}</b></span>`;if(!feeTouched)q("#n-fee").value=x.total;}catch(e){q("#n-err").textContent=e.message;}};
+  const drawFeats=()=>{q("#n-feats").innerHTML=CAT[q("#n-type").value].features.map(([id,l,core])=>`<label class="chk"><input type="checkbox" value="${id}" ${core?"checked disabled":""}> ${esc(l)}</label>`).join("");
+    m.querySelectorAll("#n-feats input").forEach(x=>x.onchange=requote);requote();};
+  q("#n-type").onchange=drawFeats;q("#n-plan").onchange=requote;drawFeats();
+  q("#n-x").onclick=()=>m.remove();
+  q("#n-ok").onclick=async()=>{const plan=q("#n-plan").value,trial=plan==="trial";
+    const b={shop_name:q("#n-shop").value,owner_name:q("#n-own").value,phone:q("#n-ph").value,email:q("#n-em").value,address:q("#n-ad").value,business_type:q("#n-type").value,
+      shop_code:q("#n-code").value,licence_start:q("#n-start").value,features:feats(),notes:q("#n-notes").value,
+      ...(trial?{plan:"trial",trial_days:Number(q("#n-days").value)}:{plan_years:Number(plan),fee:q("#n-fee").value})};
+    try{const d=await api("/api/admin/shops",b);m.remove();showKey(b.shop_name,b.phone,d);await refresh();}catch(e){q("#n-err").textContent=e.message;}};
+}
+
+/* ---------- one shop: full report */
+async function openShop(code){
+  TAB="shops";drawTabs();
+  $("view").innerHTML=`<p class="muted">Loading…</p>`;
+  let r;try{r=await api(`/api/admin/tenants/${code}/report`);}catch(e){$("view").innerHTML=`<div class="card">${esc(e.message)}</div>`;return;}
+  const s=r.shop,u=r.usage,L=s.licence,A=r.account,arch=!!A.archived_at,sup=SUPER(),mx=Math.max(1,...u.days.map(d=>d.sales)),tm=Math.max(1,...u.top.map(t=>t.amount));
+  const tel=String(s.phone||"").replace(/\D/g,"").slice(-10);
+  $("view").innerHTML=`<div class="back"><button class="btn sm" id="bk">‹ All shops</button></div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0 14px"><div><h2 style="margin:0">${esc(s.shop_name)}</h2><div class="muted small">${esc(s.shop_code)} · ${esc(s.business_name)} · ${statePill(L)}</div></div><div class="sp" style="flex:1"></div>
+      ${tel?`<a class="btn sm" href="tel:${tel}">📞 Call</a><a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/91${tel}">WhatsApp</a>`:""}
+      ${arch?"":s.status==="paused"?'<button class="btn sm" id="res">Resume shop</button>':'<button class="btn sm dgr" id="pau">Pause shop</button>'}</div>
+    ${arch?`<div class="arch"><b>Archived on ${dd(A.archived_at)}.</b><span class="small">The shop can't use the app, its key and order links are off. Its data is kept until you delete it.</span><div class="sp" style="flex:1"></div>${sup?'<button class="btn sm pri" id="rst">Restore shop</button> <button class="btn sm dgr" id="del">Delete for ever…</button>':lock}</div>`:""}
+    <div class="kpis"><div class="kpi hl"><span>Sales, 30 days</span><b>${inr(u.sales_30d)}</b><small>${u.bills_30d} bills · avg ${inr(u.avg_bill)}</small></div>
+      <div class="kpi"><span>Today</span><b>${inr(u.today.sales)}</b><small>${u.today.bills} bills</small></div>
+      <div class="kpi"><span>All time</span><b>${inr(u.all_time.sales)}</b><small>${u.all_time.bills} bills since ${dd(u.all_time.first_bill)}</small></div>
+      <div class="kpi"><span>Last bill</span><b style="font-size:18px">${u.all_time.last_bill?dt(u.all_time.last_bill):"None yet"}</b><small>${u.devices} device(s) signed in</small></div>
+      <div class="kpi"><span>Licence</span><b>${L.state==="active"?L.days_left+" days":esc(L.state)}</b><small>${L.start} → ${L.end}</small></div></div>
+    <div class="grid g3">
+      <div class="card wide"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">Payments and renewal</h3><div class="sp" style="flex:1"></div>${arch?"":'<button class="btn sm pri" id="pay">+ Record payment</button>'}</div>
+        <div class="kpis" style="margin:12px 0"><div class="kpi"><span>Renewal date</span><b style="font-size:20px">${renewCell({...A,archived_at:A.archived_at})}</b></div>
+          <div class="kpi"><span>Plan</span><b style="font-size:20px">${esc(A.plan||"—")}</b><small>${STATUS[A.status_key]||""}</small></div>
+          <div class="kpi"><span>Fee charged</span><b style="font-size:20px">${A.fee!=null?inr(A.fee):"—"}</b><small>agreed total</small></div>
+          <div class="kpi"><span>Total paid</span><b style="font-size:20px">${inr(A.total_paid)}</b><small>${A.last_payment?"last "+ymd(A.last_payment.on):"no payments yet"}</small></div>
+          <div class="kpi"><span>Balance</span><b style="font-size:20px;${A.balance>0?"color:#E5484D":""}">${inr(A.balance)}</b><small>${A.balance>0?"still to collect":A.balance<0?"paid in advance":"all paid"}</small></div></div>
+        ${A.payments.length?`<div style="overflow:auto"><table class="t"><tr><th>Date</th><th>Amount</th><th>Mode</th><th>Reference</th><th>For period</th><th>Note</th><th>Recorded by</th></tr>${A.payments.map(x=>`<tr><td>${ymd(x.paid_on)}</td><td><b>${inr(x.amount)}</b></td><td>${esc(x.mode.toUpperCase())}</td><td class="small">${esc(x.reference||"—")}</td><td class="small">${x.period_from||x.period_to?`${ymd(x.period_from)} → ${ymd(x.period_to)}`:"—"}</td><td class="small">${esc(x.note||"")}</td><td class="small">${esc(x.created_by)}<div class="muted">${dt(x.created_at)}</div></td></tr>`).join("")}</table></div>`:'<p class="small muted">No payments recorded yet.</p>'}</div>
+      <div class="card"><h3>Profile</h3><div class="kv"><div>Owner</div><div><b>${esc(s.owner_name)}</b></div><div>Phone</div><div>${esc(s.phone)}</div><div>Email</div><div>${esc(s.email||"—")}</div><div>Address</div><div>${esc(s.address||"—")}</div>
+        <div>Business</div><div>${esc(s.business_name)}</div><div>Approved</div><div>${dt(s.created_at)}</div><div>App set up</div><div>${s.activated_at?dt(s.activated_at):'<span class="pill a">Not yet</span>'}</div>
+        ${r.request?`<div>Request</div><div>#${r.request.id} on ${dd(r.request.created_at)} · quoted ${inr(r.request.quote_total)}${r.request.notes?`<br><span class="small muted">“${esc(r.request.notes)}”</span>`:""}</div>`:'<div>Request</div><div class="small muted">Added by hand</div>'}</div>
+        ${arch?"":'<button class="btn sm" id="edt" style="margin-top:12px">Edit details</button>'}</div>
+      <div class="card"><h3>Licence and fee</h3><div class="kv"><div>Starts</div><div>${L.start}</div><div>Ends</div><div><b>${L.end}</b> ${L.state==="active"?`(${L.days_left} days left)`:""}</div>
+        <div>Fee charged</div><div><b>${s.fee!=null?inr(s.fee):"—"}</b></div>${s.fee_detail?`<div>Worked out</div><div class="small">${(s.fee_detail.lines||[]).map(l=>`${esc(l.label)} ${inr(l.per_year)}/yr`).join("<br>")}<br>× ${s.fee_detail.years} yr${s.fee_detail.discount?` − ${s.fee_detail.discount_pct}%`:""} = ${inr(s.fee_detail.total)}</div>`:""}</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:12px">${arch?"":sup?'<button class="btn sm pri" id="ext">Renew / change end date</button>':lock}</div></div>
+      <div class="card"><h3>Licence key</h3><div class="keyrow"><code id="kc">ONE-••••-••••-${esc(s.key_last4)}</code></div>
+        <p class="small muted">${s.key_saved?"Saved securely.":VAULT?"Made before key lookup was on. Make a new key to be able to see it later.":"Key lookup is off (no KEY_SECRET). Keys can only be replaced."}</p>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">${arch?"":sup?`${s.key_saved?'<button class="btn sm" id="rv">👁 Show key</button>':""}<button class="btn sm" id="nk">Make a new key</button><button class="btn sm" id="lo">Sign out all devices</button>`:lock}</div></div>
+      <div class="card"><h3>Features</h3>${sup&&!arch?(CAT[s.business_type]||{features:[]}).features.map(([id,l,core])=>`<label class="chk"><input type="checkbox" data-sw="${id}" ${s.features.includes(id)||core?"checked":""} ${core?"disabled":""}> ${esc(l)}${core?' <span class="small muted">included</span>':""}</label>`).join("")
+          :`<div class="fl">${s.features.map(f=>`<span class="pill">${esc(s.feature_names[f]||f)}</span>`).join("")}</div>`}
+        <div style="margin-top:12px">${arch?"":sup?'<span class="small muted">Switches save at once. </span><button class="btn sm" id="ef">Change with a fee…</button>':lock}</div></div>
+      <div class="card"><h3>Sales, last 30 days</h3><div class="bars">${u.days.map(d=>`<div class="b" title="${d.day}: ${inr(d.sales)} · ${d.bills} bills"><i style="height:${Math.round(d.sales/mx*120)}px"></i><small>${+d.day.slice(8)%5===0?+d.day.slice(8):""}</small></div>`).join("")}</div></div>
+      <div class="card"><h3>Top items, 30 days</h3>${u.top.length?u.top.map(t=>`<div style="display:flex;gap:8px;align-items:center;font-size:14px;margin:6px 0"><span style="width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(t.name)} <span class="small muted">× ${t.qty}</span></span><span style="flex:1;height:8px;background:var(--light);border-radius:9px;overflow:hidden"><i style="display:block;height:100%;width:${Math.round(t.amount/tm*100)}%;background:var(--blue)"></i></span><b>${inr(t.amount)}</b></div>`).join(""):'<p class="small muted">No sales yet.</p>'}
+        ${u.modes.length?`<h3 style="margin-top:14px">How customers paid</h3>${u.modes.map(x=>`<div class="tot" style="display:flex;justify-content:space-between;font-size:14px"><span>${esc(x.pay_mode.toUpperCase())}</span><b>${inr(x.amount)} · ${x.bills}</b></div>`).join("")}`:""}</div>
+      <div class="card"><h3>Logins</h3><table class="t">${r.users.map(x=>`<tr><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.username)} · ${esc(x.role)}${x.active?"":" · off"}</div></td><td class="small">Last sign-in<br>${dt(x.last_login||x.last_session)}</td></tr>`).join("")||'<tr><td class="small muted">The owner hasn\'t set up the app yet.</td></tr>'}</table></div>
+      <div class="card"><h3>Data in the shop</h3><div class="kv"><div>Items</div><div>${u.counts.items}</div><div>Tables</div><div>${u.counts.tables}</div><div>Customers</div><div>${u.counts.customers}</div><div>Members</div><div>${u.counts.members}</div>
+        <div>Credit owed to shop</div><div>${inr(u.counts.credit_due)}</div><div>Expenses, 30 days</div><div>${inr(u.counts.expenses_30d)}</div><div>Cancelled bills</div><div>${u.counts.cancelled}</div><div>Running bills</div><div>${u.counts.open_bills}</div>
+        <div>QR / link orders</div><div>${u.counts.qr_orders} / ${u.counts.web_orders}</div><div>Days closed</div><div>${u.day_closes}${u.last_close?" · last "+u.last_close:""}</div><div>Storage (approx.)</div><div>${u.storage_kb<1024?u.storage_kb+" KB":(u.storage_kb/1024).toFixed(1)+" MB"}</div></div></div>
+      <div class="card"><h3>Notes</h3><textarea id="nt" rows="4" placeholder="Calls, promises, payment follow-ups…">${esc(s.notes||"")}</textarea><button class="btn sm" id="nts" style="margin-top:6px">Save notes</button>
+        <h3 style="margin-top:16px">History</h3>${r.history.length?r.history.map(h=>`<div class="small" style="padding:4px 0;border-bottom:1px solid #EDF1F8"><b>${esc(h.action)}</b> by ${esc(h.admin)}<div class="muted">${dt(h.at)}${h.detail?" · "+esc(h.detail):""}</div></div>`).join(""):'<p class="small muted">No changes yet.</p>'}</div>
+      ${sup&&!arch?`<div class="card danger"><h3>Close this shop</h3><p class="small muted">Archive stops the app, the key and the order links, and signs out every device. Nothing is deleted; you can restore it. Only an archived shop can be deleted for ever.</p><button class="btn sm dgr" id="arc">Archive shop…</button></div>`:""}
+    </div>`;
+  const run=async(p,b,msg)=>{try{const d=await api(`/api/admin/tenants/${code}/${p}`,b);toast(msg);await refresh();openShop(code);return d;}catch(e){toast(e.message,true);}};
+  $("bk").onclick=()=>{TAB="shops";drawTabs();viewShops();};
+  if($("pau"))$("pau").onclick=()=>{const m=modal(`<h3>Pause ${esc(s.shop_name)}?</h3><p class="small muted">They can still see bills but can't make new ones until you resume.</p><label>Reason</label><input id="pr" placeholder="Payment pending"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" id="px">Back</button><button class="btn dgr" id="po">Pause</button></div>`);
+    m.querySelector("#px").onclick=()=>m.remove();m.querySelector("#po").onclick=()=>{m.remove();run("pause",{reason:m.querySelector("#pr").value},"Shop paused");};};
+  if($("res"))$("res").onclick=()=>run("resume",{},"Shop resumed");
+  $("nts").onclick=()=>run("notes",{notes:$("nt").value},"Notes saved");
+  const reopen=async()=>{await refresh();openShop(code);};
+  if($("pay"))$("pay").onclick=()=>payModal({shop_code:code,shop_name:s.shop_name,renewal_date:A.renewal_date,balance:A.balance},reopen);
+  if($("edt"))$("edt").onclick=()=>{const m=modal(`<h3>Edit ${esc(s.shop_name)}</h3>
+      <div class="grid g2"><div><label>Shop name</label><input id="e-shop" value="${esc(s.shop_name)}"></div><div><label>Owner name</label><input id="e-own" value="${esc(s.owner_name)}"></div></div>
+      <div class="grid g2"><div><label>Phone</label><input id="e-ph" value="${esc(s.phone||"")}"></div><div><label>Email</label><input id="e-em" value="${esc(s.email||"")}"></div></div>
+      <label>Address</label><input id="e-ad" value="${esc(s.address||"")}">
+      <div class="grid g2"><div><label>Sector ${sup?"":lock}</label><select id="e-type" ${sup?"":"disabled"}>${Object.entries(CAT).map(([k,c])=>`<option value="${k}" ${k===s.business_type?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
+        <div><label>Plan ${sup?"":lock}</label><input id="e-plan" value="${esc(A.plan||"")}" placeholder="1 yr, trial…" ${sup?"":"disabled"}></div></div>
+      ${sup?'<p class="small muted">Changing the sector drops features the new sector doesn\'t offer.</p>':""}
+      <label>Notes</label><textarea id="e-notes" rows="3">${esc(s.notes||"")}</textarea>
+      <div class="err" id="e-err"></div><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px"><button class="btn" id="e-x">Cancel</button><button class="btn pri" id="e-ok">Save</button></div>`);
+    const q=x=>m.querySelector(x);q("#e-x").onclick=()=>m.remove();
+    q("#e-ok").onclick=async()=>{const b={shop_name:q("#e-shop").value,owner_name:q("#e-own").value,phone:q("#e-ph").value,email:q("#e-em").value,address:q("#e-ad").value,notes:q("#e-notes").value};
+      if(sup){b.business_type=q("#e-type").value;if(q("#e-plan").value.trim()!==(A.plan||""))b.plan=q("#e-plan").value;}
+      try{const d=await api(`/api/admin/tenants/${code}/edit`,b);m.remove();toast(d.changed.length?"Shop details saved":"Nothing changed");reopen();}catch(e){q("#e-err").textContent=e.message;}};};
+  if(!sup)return;
+  document.querySelectorAll("[data-sw]").forEach(x=>x.onchange=()=>{const feats=[...document.querySelectorAll("[data-sw]:checked")].map(i=>i.dataset.sw);
+    run("features",{features:feats},`${fname(s.business_type,x.dataset.sw)} turned ${x.checked?"on":"off"}`);});
+  if($("arc"))$("arc").onclick=()=>{const m=modal(`<h3>Archive ${esc(s.shop_name)}?</h3><p class="small muted">The app stops working for them and every device is signed out. Bills, items and payments are kept. You can restore it any time.</p><label>Reason (for the log)</label><input id="ar" placeholder="Shop closed, didn't renew…"><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" id="x">Back</button><button class="btn dgr" id="o">Archive</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();m.querySelector("#o").onclick=()=>{const reason=m.querySelector("#ar").value;m.remove();run("archive",{reason},"Shop archived");};};
+  if($("rst"))$("rst").onclick=()=>run("restore",{},"Shop restored");
+  if($("del"))$("del").onclick=()=>{const m=modal(`<h3>Delete ${esc(s.shop_name)} for ever?</h3><p class="small">This removes the shop, its logins, bills, items, customers and its payment history. <b>It can't be undone.</b> A one-line summary stays in the activity log.</p>
+      <label>Type the shop name to confirm: <b>${esc(s.shop_name)}</b></label><input id="cn" autocomplete="off"><div class="err" id="ce"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button class="btn" id="x">Back</button><button class="btn dgr" id="o" disabled>Delete for ever</button></div>`);
+    const want=String(s.shop_name).trim().toLowerCase();m.querySelector("#cn").oninput=e=>m.querySelector("#o").disabled=e.target.value.trim().toLowerCase()!==want;
+    m.querySelector("#x").onclick=()=>m.remove();
+    m.querySelector("#o").onclick=async()=>{try{await api(`/api/admin/tenants/${code}/delete`,{confirm_name:m.querySelector("#cn").value});m.remove();toast("Shop deleted");await refresh();TAB="shops";FILTER="archived";drawTabs();viewShops();}catch(e){m.querySelector("#ce").textContent=e.message;}};};
+  if(arch)return;
+  if($("rv"))$("rv").onclick=async()=>{try{const d=await api(`/api/admin/tenants/${code}/key`);$("kc").textContent=d.licence_key;
+    $("rv").outerHTML=`<button class="btn sm" id="ck">Copy</button>${tel?`<a class="btn sm" target="_blank" rel="noopener" href="https://wa.me/91${tel}?text=${encodeURIComponent(`Your One Node licence key for ${s.shop_name}: ${d.licence_key}\nOpen ${location.origin}/app and enter it.`)}">Send on WhatsApp</a>`:""}`;
+    $("ck").onclick=()=>navigator.clipboard.writeText(d.licence_key).then(()=>toast("Key copied"));}catch(e){toast(e.message,true)}};
+  $("nk").onclick=()=>{const m=modal(`<h3>Make a new key for ${esc(s.shop_name)}?</h3><p class="small muted">The old key (…${esc(s.key_last4)}) stops working right away. Devices already signed in stay signed in.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Make new key</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();m.querySelector("#o").onclick=async()=>{m.remove();const d=await run("new-key",{},"New key made");if(d)showKey(s.shop_name,s.phone,{...d,shop_code:code,licence_start:L.start,licence_end:L.end});};};
+  $("lo").onclick=()=>{const m=modal(`<h3>Sign out every device?</h3><p class="small muted">Everyone at ${esc(s.shop_name)} has to sign in again. Use this if a phone is lost or a staff member left.</p><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn dgr" id="o">Sign out all</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();m.querySelector("#o").onclick=()=>{m.remove();run("logout-devices",{},"All devices signed out");};};
+  $("ext").onclick=()=>{const m=modal(`<h3>Renew ${esc(s.shop_name)}</h3><p class="small muted">Now ends ${L.end}.</p>
+      <label>Add</label><div style="display:flex;gap:8px"><select id="y"><option value="1">+1 year</option><option value="2">+2 years</option><option value="3">+3 years</option></select></div>
+      <label>Or set an exact end date</label><input type="date" id="e" value="">
+      <label>Renewal fee received (₹, adds to the fee)</label><input type="number" id="f" min="0" placeholder="0">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();
+    m.querySelector("#o").onclick=()=>{const e=m.querySelector("#e").value;m.remove();run("extend",e?{licence_end:e,add_fee:m.querySelector("#f").value}:{years:Number(m.querySelector("#y").value),add_fee:m.querySelector("#f").value},"Licence updated");};};
+  $("ef").onclick=()=>{const m=modal(`<h3>Features for ${esc(s.shop_name)}</h3>${(CAT[s.business_type]||{features:[]}).features.map(([id,l,core])=>`<label class="chk"><input type="checkbox" value="${id}" ${s.features.includes(id)||core?"checked":""} ${core?"disabled":""}> ${esc(l)} ${core?"":`<span class="small muted">${inr(PR["feature:"+id])}/yr</span>`}</label>`).join("")}
+      <label>Extra fee received (₹, adds to the fee)</label><input type="number" id="f" min="0" placeholder="0">
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save features</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();
+    m.querySelector("#o").onclick=()=>{const feats=[...m.querySelectorAll(".chk input:checked")].map(x=>x.value);m.remove();run("features",{features:feats,add_fee:m.querySelector("#f").value},"Features saved");};};
+}
+
+/* ---------- pricing */
+function viewPrices(){
+  const sup=SUPER();
+  const row=(k,l,unit)=>`<tr><td>${esc(l)}</td><td style="width:100px"><input type="number" min="0" step="1" style="padding:6px 8px" data-k="${k}" value="${PR[k]??0}" ${sup?"":"disabled"}></td><td class="small muted" style="width:56px">${unit}</td></tr>`;
+  $("view").innerHTML=`${sup?"":`<div class="banner warn" style="margin-bottom:12px">You can see prices. Only the super admin can change them.</div>`}<div class="grid g2">${Object.entries(CAT).map(([t,c])=>`<div class="card"><h3>${esc(c.name)}</h3><table class="t">${row("base:"+t,"Base package","₹ / yr")}${c.features.filter(f=>!f[2]).map(f=>row("feature:"+f[0],f[1],"₹ / yr")).join("")}</table></div>`).join("")}
+    <div class="card"><h3>Longer licences</h3><table class="t">${row("discount:2","2-year licence","% off")}${row("discount:3","3-year licence","% off")}</table><p class="small muted">A feature has one price for every business type that offers it.</p></div></div>
+    ${sup?`<div style="margin-top:14px;display:flex;gap:10px;align-items:center"><button class="btn pri" id="ps">Save prices</button><span class="small muted">New prices apply to new requests. Existing shops keep what they paid.</span></div>`:""}`;
+  if($("ps"))$("ps").onclick=async()=>{const prices={};document.querySelectorAll("[data-k]").forEach(i=>prices[i.dataset.k]=i.value);
+    try{const d=await api("/api/admin/prices",{prices});PR=d.prices;toast("Prices saved");viewPrices();}catch(e){toast(e.message,true)}};
+}
+
+/* ---------- team (super admin) */
+async function viewTeam(){
+  const r=await api("/api/admin/admins");
+  $("view").innerHTML=`<div class="grid g2" style="align-items:start"><div class="card"><h3>One Node team logins</h3>
+      <table class="t"><tr><td><b>Rishab</b><div class="small muted">master password (ADMIN_PASSWORD)</div></td><td><span class="role super">Super admin</span></td><td></td></tr>
+      ${r.admins.map(a=>`<tr style="${a.active?"":"opacity:.5"}"><td><b>${esc(a.name)}</b><div class="small muted">${esc(a.username)} · last sign-in ${dt(a.last_login)}</div></td><td><span class="role ${a.role}">${a.role==="super"?"Super admin":"Admin"}</span>${a.active?"":' <span class="pill r">Off</span>'}</td><td><button class="btn sm" data-ed="${a.id}">Edit</button></td></tr>`).join("")}</table></div>
+    <div class="card"><h3>Add a login</h3><label>Name</label><input id="an" placeholder="Atreya"><label>Username</label><input id="au" placeholder="atreya" autocapitalize="off"><label>Password (8+ characters)</label><input id="ap" type="password" autocomplete="new-password">
+      <label>Role</label><select id="ar"><option value="admin">Admin — sees everything, approves at the calculated price, pauses shops, notes</option><option value="super">Super admin — everything, including prices, fees, keys and team</option></select>
+      <div class="err" id="ae"></div><button class="btn pri" id="aa">Add login</button>
+      <p class="small muted" style="margin-top:12px"><b>Admins can:</b> record shop payments (and renew by whole years with a payment) and edit a shop's contact details.<br><b>Admins can't:</b> change prices or fees, set exact licence dates, change features, sector or plan, add, archive or delete shops, see or replace keys, sign out a shop's devices, manage the team or see the activity log.</p></div></div>`;
+  $("aa").onclick=async()=>{try{await api("/api/admin/admins",{name:$("an").value,username:$("au").value,password:$("ap").value,role:$("ar").value});toast("Login added");viewTeam();}catch(e){$("ae").textContent=e.message;}};
+  document.querySelectorAll("[data-ed]").forEach(b=>b.onclick=()=>{const a=r.admins.find(x=>x.id==b.dataset.ed);
+    const m=modal(`<h3>${esc(a.name)} (${esc(a.username)})</h3><label>Name</label><input id="n" value="${esc(a.name)}"><label>Role</label><select id="r"><option value="admin" ${a.role==="admin"?"selected":""}>Admin</option><option value="super" ${a.role==="super"?"selected":""}>Super admin</option></select>
+      <label>New password (leave empty to keep)</label><input id="p" type="password" autocomplete="new-password"><label class="chk"><input type="checkbox" id="on" ${a.active?"checked":""}> Login is on</label>
+      <div class="err" id="e"></div><div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" id="x">Back</button><button class="btn pri" id="o">Save</button></div>`);
+    m.querySelector("#x").onclick=()=>m.remove();
+    m.querySelector("#o").onclick=async()=>{try{await api("/api/admin/admins",{id:a.id,name:m.querySelector("#n").value,role:m.querySelector("#r").value,password:m.querySelector("#p").value,active:m.querySelector("#on").checked});m.remove();toast("Saved");viewTeam();}catch(e){m.querySelector("#e").textContent=e.message;}};});
+}
+async function viewLog(){
+  const r=await api("/api/admin/log");
+  $("view").innerHTML=`<div class="card" style="padding:6px 10px;overflow:auto">${r.log.length?`<table class="t"><tr><th>When</th><th>Who</th><th>What</th><th>Shop</th><th>Details</th></tr>${r.log.map(l=>`<tr><td class="small">${dt(l.at)}</td><td>${esc(l.admin)} <span class="role ${l.role}" style="font-size:9px">${l.role}</span></td><td><b>${esc(l.action)}</b></td><td>${l.target?`<a href="#" data-open="${esc(l.target)}">${esc(l.target)}</a>`:""}</td><td class="small">${esc(l.detail||"")}</td></tr>`).join("")}</table>`:'<p class="muted">Nothing yet. Every approval, price change, renewal, key and pause is recorded here.</p>'}</div>`;
+  document.querySelectorAll("[data-open]").forEach(a=>a.onclick=e=>{e.preventDefault();if(/^[a-z0-9]+$/.test(a.dataset.open))openShop(a.dataset.open);});
+}
+if(TOK)start().catch(()=>{sessionStorage.removeItem("on_admin");});
+</script>
+</body>
+</html>

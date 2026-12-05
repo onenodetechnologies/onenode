@@ -1,0 +1,10 @@
+# TODO(domain): change the Sitemap host when the final domain is live (tools/build_site_pages.py).
+User-agent: *
+Disallow: /api/
+Disallow: /app$
+Disallow: /app.html
+Disallow: /admin
+Disallow: /order
+Disallow: /qr
+
+Sitemap: https://onenode.onenode-technologies-admin.workers.dev/sitemap.xml
