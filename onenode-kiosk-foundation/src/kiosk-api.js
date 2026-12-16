@@ -1,5 +1,6 @@
 // OneNode Kiosk API. Imported by src/worker.js and routed for /api/kiosk/*.
 // Uses the existing D1 sessions and tenants tables; no new auth system is introduced.
+import { kioskApi } from "./kiosk-api.js";
 const json = (status, payload) => new Response(JSON.stringify(payload), {
   status,
   headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
